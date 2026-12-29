@@ -9,5 +9,6 @@ O repositório reúne os sistemas recuperados do simulador. A classe audio::MicM
 | audio/delay | Atrasos fracionários Lagrange, Thiran e sinc |
 | audio/physics | Propagação em campo livre com fonte fixa |
 | audio/doppler | Receptor móvel com fonte fixa, precisão dupla e híbrida |
+| audio/scene.py | Soma de fontes estacionárias em um microfone móvel |
 
 Consulte [a integração dos módulos](docs/sistemas.md). As bancadas ficam arquivadas separadamente na Biblioteca.

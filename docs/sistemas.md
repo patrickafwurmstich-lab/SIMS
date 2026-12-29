@@ -62,3 +62,23 @@ mono = np.concatenate(blocks)
 ```
 
 Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Fixa 150 ohms e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use a interface C++. A saída mono pode ultrapassar a escala nominal.
+
+## Microfone móvel e fontes simultâneas
+
+Use uma instância de audio.scene.MovingMicrophone por receptor. Cada linha de entrada é uma fonte estacionária em ordem fixa, com pressão de referência a 1 m no instante de emissão. A trajetória tem uma linha XYZ em metros por amostra. A soma das pressões com sinal ocorre antes da conversão elétrica. A distância de cada fonte deve ficar entre 0,5 m e max_distance (100 m por padrão). Um bloco rejeitado não avança os históricos da cena. Use sinais com margem de banda para o deslocamento Doppler.
+
+```python
+import numpy as np
+from audio.scene import MovingMicrophone
+from audio.pressure import PressureMixer
+
+scene = MovingMicrophone(48000, [[0, 0, 0], [8, 0, 0]])
+planes = np.zeros((128, 128), dtype=np.float32)
+with PressureMixer("build/libsims_pressure.so", 48000, 0.010, 40) as mixer:
+    # Cada item contém duas linhas de 128 amostras e 128 posições XYZ.
+    for emissions, positions in blocos_da_cena:
+        planes[0] = scene.process(emissions, positions)
+        mono = mixer.process(planes)
+```
+
+A aplicação fornece blocos_da_cena e consome mono a cada iteração. Preserve ambas as instâncias ao longo da trajetória. O modelo usa campo livre, fonte fixa e receptor ideal sem diretividade. Não inclui reflexões nem correção geral de aliasing.
