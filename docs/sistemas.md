@@ -196,3 +196,8 @@ Ajuste o caminho da DLL se o gerador produzir outro diretório. Abra até oito W
 Fonte dB ajusta a pressão virtual antes do microfone (±24 dB sobre 1 Pa por unidade digital). Ganho dB ajusta o pré de 5 a 60 dB. PAD atenua 20 dB. Condens. seleciona um condensador virtual que exige 48 V. O dinâmico funciona com a chave nas duas posições. Na abertura do transporte a alimentação já está estabilizada. Ligar durante a reprodução simula 250 ms de espera e uma rampa de 5 ms. Nenhum comando controla tensão física.
 
 Os picos MIC mostram a demanda antes da quantização do ADC, mesmo em Mute. L e R mostram a saída após o Master. Os indicadores CLIP ficam acesos até limpar ou iniciar outra execução. Para praticar, use uma pista forte, abaixe o Master e eleve Fonte e Ganho até o CLIP MIC. Acione PAD e limpe o indicador para conferir o novo pico. Baixar o fader muda o Master e preserva a leitura MIC. A exportação congela os controles no instante do clique.
+
+### Polaridade e filtros por canal
+Abra Ø / HPF / EQ no canal carregado. A inversão troca o sinal da forma de onda. O passa-altas Butterworth de segunda ordem tem corte de 20 a 500 Hz, com queda de 12 dB/oitava. EQ ativo habilita quatro bandas de pico independentes (20 Hz a 20 kHz, ±15 dB, Q de 0,3 a 10). Os três controles começam desligados. Restaurar canal EQ reinicia apenas esses controles.
+
+A ordem é ADC, polaridade e filtros, fader e PAN, Master. Os picos MIC são anteriores aos filtros. Confira excessos após reforços no LR. Mudanças de coeficientes usam transição de 128 amostras com um bloco de histórico, que pode ser curto para graves com Q alto. A janela usa 48 kHz. A reprodução física ainda precisa de validação.

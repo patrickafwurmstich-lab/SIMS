@@ -5,6 +5,7 @@ import wave
 from threading import Lock
 from .mic_power import MicPower
 import numpy as np
+from .tone import Tone, ChannelTone
 from .pressure import PressureMixer
 from .wav_mic import blocks, _new_output
 
@@ -20,6 +21,7 @@ class Strip:
     condenser: bool = False
     phantom: bool = False
     source_db: float = 0
+    tone: Tone = Tone()
 
 
 class Meters:
@@ -80,6 +82,7 @@ class Master:
 
 def stream(library, paths, controls, rate=48000, meters=None):
     master = Master()
+    filters = [ChannelTone(rate) for _ in paths]
     with PressureMixer(library, rate, .01, 40, channels=len(paths)) as mic, \
             closing(blocks(paths, rate)) as tracks:
         power = MicPower(rate, channels=len(paths))
@@ -117,7 +120,10 @@ def stream(library, paths, controls, rate=48000, meters=None):
                 source_levels[c] = target
             power.process(mic, x, commands, switches=switches)
             previous = settings
-            output = master.mix(mic.planes(), strips, level)[:n]
+            planes = mic.planes()
+            for c, strip in enumerate(strips):
+                planes[c] = filters[c].apply(planes[c], strip.tone)
+            output = master.mix(planes, strips, level)[:n]
             if meters is not None:
                 meters.push(mic.meters(), output)
             yield output

@@ -5,6 +5,7 @@ from tkinter import filedialog, ttk
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
+from .tone import Tone
 from .mix8 import Meters, Strip, play, export
 
 
@@ -13,6 +14,53 @@ def main(library):
     root.title("SIMS Mix 8 • bancada estéreo")
     paths = []
     controls = []
+    tones = [Tone() for _ in range(8)]
+    panels = {}
+
+    def edit(channel):
+        if channel in panels:
+            panels[channel].lift()
+            return
+        panel = panels[channel] = tk.Toplevel(root)
+        panel.title(f"MIC {channel+1:02} • Filtros e equalizador")
+        def close():
+            panels.pop(channel)
+            panel.destroy()
+        panel.protocol("WM_DELETE_WINDOW", close)
+        t = tones[channel]
+        inv = tk.BooleanVar(value=t.invert)
+        hp = tk.BooleanVar(value=bool(t.hpf))
+        freq = tk.IntVar(value=t.hpf or 80)
+        eq = tk.BooleanVar(value=t.enabled)
+        bands = [[tk.DoubleVar(value=v) for v in band] for band in t.bands]
+
+        def apply(*_):
+            tones[channel] = Tone(inv.get(), freq.get() if hp.get() else 0, eq.get(),
+                                   tuple(tuple(v.get() for v in row) for row in bands))
+            update()
+
+        for col, (label, var) in enumerate((("Inverter Ø", inv), ("Passa-altas", hp),
+                                             ("EQ ativo", eq))):
+            ttk.Checkbutton(panel, text=label, variable=var).grid(row=0,column=col,pady=8)
+        tk.Scale(panel, variable=freq, from_=20, to=500, length=195,
+                 orient="horizontal", label="Corte HPF (Hz)").grid(row=1,column=1)
+        for col, name in enumerate(("Frequência (Hz)", "Ganho (dB)", "Q")):
+            ttk.Label(panel,text=name).grid(row=2,column=col,pady=6)
+        for i, row in enumerate(bands):
+            for col, (var, limits) in enumerate(zip(row, ((20,20000,1),(-15,15,.1),(.3,10,.1)))):
+                lo, hi, step = limits
+                tk.Scale(panel,variable=var,from_=lo,to=hi,resolution=step,
+                         orient="horizontal",length=205).grid(row=i+3,column=col,padx=6)
+                var.trace_add("write",apply)
+        for var in (inv,hp,freq,eq):
+            var.trace_add("write",apply)
+        def reset():
+            tones[channel] = Tone()
+            update()
+            close()
+            edit(channel)
+        ttk.Button(panel,text="Restaurar canal EQ",command=reset).grid(row=7,column=1,pady=10)
+
     displays = []
     meters = [None]
 
@@ -46,8 +94,8 @@ def main(library):
     snapshot = [None]
 
     def update(*_):
-        snapshot[0] = (tuple(Strip(*(v.get() for v in row))
-                             for row in controls[:len(paths)]), master.get())
+        snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i])
+                             for i,row in enumerate(controls[:len(paths)])), master.get())
 
     def load():
         files = filedialog.askopenfilenames(filetypes=[("WAV", "*.wav")])
@@ -58,11 +106,15 @@ def main(library):
             return
         meters[0] = None
         clear()
+        for panel in panels.values():
+            panel.destroy()
+        panels.clear()
+        tones[:] = [Tone() for _ in range(8)]
         paths[:] = files
         for i, (frame, label) in enumerate(strips):
             label.configure(text=Path(files[i]).stem if i < len(files) else "—")
             for child in frame.winfo_children():
-                if isinstance(child, (tk.Scale, ttk.Checkbutton)):
+                if isinstance(child, (tk.Scale, ttk.Checkbutton, ttk.Button)):
                     child.configure(state="normal" if i < len(files) else "disabled")
             for v, value in zip(controls[i], (0,0,False,False,40,False,False,False,0)):
                 v.set(value)
@@ -155,9 +207,10 @@ def main(library):
         ttk.Checkbutton(f,text="Solo",variable=solo).pack()
         for v in controls[-1][1:]:
             v.trace_add("write",update)
+        ttk.Button(f,text="Ø / HPF / EQ",command=lambda c=i: edit(c)).pack()
         strips.append((f,label))
         for child in f.winfo_children():
-            if isinstance(child, (tk.Scale, ttk.Checkbutton)):
+            if isinstance(child, (tk.Scale, ttk.Checkbutton, ttk.Button)):
                 child.configure(state="disabled")
     ttk.Label(root,textvariable=status,padding=8,wraplength=850).grid(row=2,columnspan=9,sticky="w")
     root.protocol("WM_DELETE_WINDOW",lambda: (stop.set(),root.destroy()))
