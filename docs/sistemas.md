@@ -30,3 +30,35 @@ Inclua audio/mic_mixer.hpp. Construa audio::MicMixer fora do processamento de á
 process recebe 128 planos de 128 amostras em volts, uma saída mono de 128 floats e comandos opcionais por canal. Os comandos usam deslocamentos em ordem crescente ou igual de 0 a 127, ganho de 5 a 60 dB e PAD de 20 dB. A saída é uma soma sem limitador e pode exceder a faixa de reprodução. Reserve um buffer de saída separado. Em caso de erro de formato ou comando inválido, process retorna false, silencia a saída e preserva o relógio e os últimos medidores. Consulte stats() após sucesso. smooth_gain ajusta o ganho linear do mixer entre blocos.
 
 Antes de ligar a saída acústica em pascals a essa entrada elétrica, defina a sensibilidade do microfone em volts por pascal.
+
+## Pressão acústica até a saída mono
+
+A classe C++ audio::PressureMixer em audio/pressure_mixer.hpp recebe sensibilidades positivas em V/Pa em circuito aberto. Para cada amostra, tensão = pressão instantânea em Pa × sensibilidade. A entrada elétrica aplica a carga uma vez. Não compense a impedância antes da chamada. O modelo é linear, sem diretividade ou resposta própria de cápsula. A pressão já deve incluir atenuação e atraso. Valores não finitos ou fora da faixa de float na conversão rejeitam o bloco inteiro sem avanço do estado.
+
+A interface Python para processamento offline usa NumPy, SciPy e uma biblioteca compartilhada local. Na raiz execute:
+
+```sh
+cmake -S . -B build -DSIMS_PYTHON=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+Exemplo no Linux com o primeiro canal a dois metros e os demais recebendo pressão zero. O ruído elétrico dos 128 canais permanece ativo. A sensibilidade de 10 mV/Pa é ilustrativa.
+
+```python
+import numpy as np
+from audio.physics import render_path
+from audio.pressure import PressureMixer
+
+x = np.zeros(2048)
+x[0] = 1
+pa = render_path(x, 48000, 2.0, "Sinc63_Kaiser8.6")
+planes = np.zeros((128, 128), dtype=np.float32)
+blocks = []
+with PressureMixer("build/libsims_pressure.so", 48000, 0.010, 40) as mixer:
+    for block in pa.reshape(-1, 128):
+        planes[0] = block
+        blocks.append(mixer.process(planes))
+mono = np.concatenate(blocks)
+```
+
+Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Fixa 150 ohms e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use a interface C++. A saída mono pode ultrapassar a escala nominal.
