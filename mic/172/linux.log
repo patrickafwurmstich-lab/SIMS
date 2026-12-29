@@ -1,0 +1,43 @@
+periods OK
+periods OK
+ 50724864 build/candidate.bin
+ 50724864 build/v5.bin
+101449728 total
+PROTOCOL_OK
+switch_state_bytes 206069760 OK
+cross_version_each_block_bytes 101449728 OK
+meter_bytes 37748736 OK
+MIC164 OK 87600 events
+48000 6 MIC133 grupo ref p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+48000 6 MIC153 render p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+48000 7 MIC133 grupo ref p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+48000 7 MIC153 render p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+48000 11 MIC133 grupo ref p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+48000 11 MIC153 render p99 ms 1.9500000000000002 late 0 max 3.25 p50 thread cycles 1500.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+96000 6 MIC133 grupo ref p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+96000 6 MIC153 render p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+96000 7 MIC133 grupo ref p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+96000 7 MIC153 render p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+96000 11 MIC133 grupo ref p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+96000 11 MIC153 render p99 ms 2.55 late 36 max 3.85 p50 thread cycles 2000.0
+paired deltas delta_p99_ms=0.0 delta_p50_cycles=0.0 delta_late=0.0
+rejected truncated incomplete or wrong log
+rejected bad byte count missing/duplicate BYTES_OK 50724864
+rejected bad phase cadence
+rejected bad variant variant order
+rejected bad sum sum mismatch
+rejected invalid endpoint device configuration
+rejected bad meters missing/duplicate meter_bytes 37748736 OK
+rejected missing mode session order
+rejected missing not enough values to unpack (expected 11, got 10)
+rejected nan invalid block time
+rejected bad total DSP sum
+rejected zero invalid block time
+rejected negative invalid block time
+rejected padding invalid block time
+synthetic checks OK
