@@ -1,3 +1,4 @@
+#include <vector>
 #include "pressure_mixer.hpp"
 
 extern "C" {
@@ -22,5 +23,31 @@ int sims_process(audio::PressureMixer* p,const float* pa,float* out) noexcept {
     audio::MicMixer::Sources src{};
     for(unsigned c=0;c<128;++c) src[c]={pa+128*c,128};
     return p->process(src,{out,128});
+}
+
+// Offline bridge. Rows are sorted by channel and sample offset.
+int sims_events(audio::PressureMixer* p,const float* pa,float* out,
+                const int* rows,unsigned count) noexcept {
+    if(!p || !pa || !out || !rows || !count || count>128*128) return 0;
+    try {
+        std::vector<audio::front::Event> storage;
+        storage.reserve(count);
+        audio::MicMixer::Commands commands{};
+        int last=-1;
+        for(unsigned i=0;i<count;++i){
+            const int* r=rows+4*i;
+            int c=r[0],offset=r[1];
+            if(c<0 || c>=128 || offset<0 || offset>=128 ||
+               c*128+offset<=last || r[2]<5 || r[2]>60 ||
+               (r[3]!=0 && r[3]!=1)) return 0;
+            last=c*128+offset;
+            storage.push_back({unsigned(offset),{r[2],r[3]!=0}});
+            auto n=commands[c].size()+1;
+            commands[c]={storage.data()+storage.size()-n,n};
+        }
+        audio::MicMixer::Sources src{};
+        for(unsigned c=0;c<128;++c) src[c]={pa+128*c,128};
+        return p->process(src,{out,128},commands);
+    } catch(...) { return 0; }
 }
 }

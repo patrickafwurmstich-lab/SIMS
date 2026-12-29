@@ -27,14 +27,35 @@ class PressureMixer:
             raise ValueError("Cannot initialize mixer. Check sensitivity in V/Pa")
         self._release = weakref.finalize(self, lib.sims_destroy, self._handle)
 
-    def process(self, pressure_pa):
+    def process(self, pressure_pa, commands=()):
+        """Commands are (channel, sample offset, gain dB, PAD boolean)."""
         if not self._handle:
             raise RuntimeError("Closed mixer")
         src = np.require(pressure_pa, dtype=np.float32, requirements=["C", "A"])
         if src.shape != (128, 128):
             raise ValueError("Expected 128 channels by 128 samples")
         out = np.empty(128, dtype=np.float32)
-        if not self._lib.sims_process(self._handle, src, out):
+        rows = []
+        for channel, offset, gain, pad in commands:
+            if any(isinstance(v, bool) or not isinstance(v, (int, np.integer))
+                   for v in (channel, offset, gain)) or not isinstance(pad, (bool, np.bool_)):
+                raise TypeError("Expected integer channel, offset, gain and boolean PAD")
+            if not (0 <= channel < 128 and 0 <= offset < 128 and 5 <= gain <= 60):
+                raise ValueError("MIC command outside range")
+            rows.append((int(channel), int(offset), int(gain), int(pad)))
+        if rows:
+            rows.sort()
+            if any(a[:2] == b[:2] for a, b in zip(rows, rows[1:])):
+                raise ValueError("Duplicate channel and offset")
+            data = np.array(rows, dtype=np.intc)
+            fn = self._lib.sims_events
+            fn.argtypes = self._lib.sims_process.argtypes + [
+                np.ctypeslib.ndpointer(dtype=np.intc, flags="C_CONTIGUOUS"), ct.c_uint]
+            fn.restype = ct.c_int
+            ok = fn(self._handle, src, out, data, len(rows))
+        else:
+            ok = self._lib.sims_process(self._handle, src, out)
+        if not ok:
             raise ValueError("Invalid pressure block")
         return out
 

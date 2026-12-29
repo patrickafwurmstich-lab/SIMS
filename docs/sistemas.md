@@ -61,7 +61,7 @@ with PressureMixer("build/libsims_pressure.so", 48000, 0.010, 40) as mixer:
 mono = np.concatenate(blocks)
 ```
 
-Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Fixa 150 ohms e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use a interface C++. A saída mono pode ultrapassar a escala nominal.
+Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Fixa 150 ohms e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use comandos no bloco. A saída mono pode ultrapassar a escala nominal.
 
 ## Microfone móvel e fontes simultâneas
 
@@ -108,3 +108,14 @@ path = Trajectory(
 ```
 
 A interpolação cúbica de Hermite mantém posição e velocidade contínuas. A aceleração pode mudar nos pontos de controle. Para pausar, repita a posição com velocidades nulas nas duas extremidades. A última velocidade deve ser zero e a posição final se mantém após o último instante. A verificação conservadora de velocidade pode rejeitar curvas próximas da velocidade do som. Garanta distância válida das fontes também entre os pontos de controle.
+
+### Automação do ganho e PAD no receptor móvel
+
+Recompile a biblioteca compartilhada após atualizar. O segundo argumento opcional de process aceita comandos por canal. No exemplo abaixo a primeira entrada passa de 40 dB sem PAD para 60 dB com PAD de 20 dB na amostra 64 do bloco, contando a partir de zero.
+
+```python
+planes[0] = scene.process_trajectory(emissions, path)
+mono = mixer.process(planes, commands=[(0, 64, 60, True)])
+```
+
+Cada tupla contém canal (0–127), deslocamento (0–127), ganho inteiro (5–60 dB) e PAD booleano. A interface Python ordena os eventos e rejeita duplicatas no mesmo canal e amostra. O ajuste persiste entre blocos. A rampa dura 3 ms e admite novo comando antes de terminar. A compensação preserva o ganho nominal do sinal e pode elevar o ruído. Em caso de lote inválido, corrija e reenvie as mesmas pressões ao mixer sem avançar a cena novamente.
