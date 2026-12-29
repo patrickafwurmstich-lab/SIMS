@@ -149,3 +149,6 @@ Use mixer.track_peaks() para começar do zero antes do próximo bloco. mixer.pea
 
 ### Sequências repetidas de ganho e PAD
 Para repetir os mesmos eventos em vários blocos, crie uma vez `from audio.pressure import MicCommands` e `plano = MicCommands(eventos)` antes do processamento. Use `mixer.process(planes, plano)` ou `power.process(mixer, planes, commands=plano)`. Cada chamada reaplica os eventos com deslocamentos relativos ao bloco. Alterar a lista original não modifica o plano. Para controles ao vivo, continue enviando somente as mudanças em lista.
+
+### Rampas P48 em grupos (experimental)
+Use `MicPower(96000, batch_ramps=True)` para habilitar a seleção de rampas em grupos. A opção reserva 32 KiB por instância para curvas contíguas. Canais dispersos podem exigir memória temporária adicional. O padrão permanece desligado. A seleção considera 16 ou mais estados ou deslocamentos distintos. Os testes offline não garantem operação em tempo real.
