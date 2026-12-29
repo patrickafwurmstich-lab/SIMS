@@ -82,3 +82,9 @@ with PressureMixer("build/libsims_pressure.so", 48000, 0.010, 40) as mixer:
 ```
 
 A aplicação fornece blocos_da_cena e consome mono a cada iteração. Preserve ambas as instâncias ao longo da trajetória. O modelo usa campo livre, fonte fixa e receptor ideal sem diretividade. Não inclui reflexões nem correção geral de aliasing.
+
+### Passagem lateral em linha reta
+
+Para velocidade constante use `scene.process_linear(emissions, origin_m=(-2, 1, 0), velocity_m_s=(2, 0, 0))` em cada bloco. O primeiro vetor representa a posição no instante zero da cena. Mantenha a mesma origem entre blocos. O método calcula a posição pelo índice absoluto da amostra. Com uma fonte na origem, o microfone passa a um metro dela após um segundo. Nesse instante a velocidade radial é zero e o deslocamento Doppler se anula.
+
+A velocidade deve ser subsônica. Para curvas ou mudanças de velocidade, forneça uma trajetória contínua com `scene.process`. Trocar o vetor velocidade de process_linear de um bloco para o outro sem recalcular a origem pode produzir um salto de posição.

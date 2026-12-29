@@ -1,6 +1,7 @@
 """Free-field pressure at one moving receiver, before electrical conversion."""
 from copy import copy
 import numpy as np
+from . import delay as b
 from .doppler import MovingReceiverPath
 
 
@@ -32,3 +33,18 @@ class MovingMicrophone:
             raise ValueError("Pressure outside numeric range")
         self._paths = pending
         return total
+
+    def process_linear(self, emissions_pa, origin_m, velocity_m_s):
+        """Follow a straight line from the position at scene sample zero."""
+        x = np.asarray(emissions_pa, dtype=np.float64)
+        origin = np.asarray(origin_m, dtype=np.float64)
+        velocity = np.asarray(velocity_m_s, dtype=np.float64)
+        if x.ndim != 2 or origin.shape != (3,) or velocity.shape != (3,):
+            raise ValueError("Expected planar emissions and two XYZ vectors")
+        if not np.isfinite(origin).all() or not np.isfinite(velocity).all():
+            raise ValueError("Non-finite motion")
+        if np.linalg.norm(velocity) >= b.C:
+            raise ValueError("Linear motion must be subsonic")
+        samples = self.clock_samples + np.arange(x.shape[1], dtype=np.int64)
+        seconds = samples / self._paths[0].fs
+        return self.process(x, origin + seconds[:, None] * velocity)
