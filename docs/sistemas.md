@@ -152,3 +152,20 @@ Para repetir os mesmos eventos em vários blocos, crie uma vez `from audio.press
 
 ### Rampas P48 em grupos (experimental)
 Use `MicPower(96000, batch_ramps=True)` para habilitar a seleção de rampas em grupos. A opção reserva 32 KiB por instância para curvas contíguas. Canais dispersos podem exigir memória temporária adicional. O padrão permanece desligado. A seleção considera 16 ou mais estados ou deslocamentos distintos. Os testes offline não garantem operação em tempo real.
+
+### SIMS Mix • perfil inicial de oito entradas MIC
+Recompile a ponte com SIMS_PYTHON habilitado. O número de entradas é fixado ao criar cada instância, de 1 a 128. O padrão de 128 preserva os clientes anteriores. O DSP processa somente as entradas configuradas, inclusive o ruído das entradas desconectadas. Algumas estruturas internas mantêm reserva para 128 canais. O bloco continua com 128 amostras e a saída desta ponte é mono.
+
+```python
+from audio.pressure import PressureMixer
+from audio.mic_power import MicPower
+import numpy as np
+
+power = MicPower(48000, channels=8)
+with PressureMixer(library, 48000, .01, 40, channels=8) as mixer:
+    planes = np.zeros((8, 128), dtype=np.float32)
+    mono = power.process(mixer, planes, switches=[(0, 0, "dynamic", False)])
+    levels = mixer.meters()
+```
+
+Use a mesma contagem para alimentação e mistura. Para mudar de tamanho, crie outra instância fora do processamento. A entrada é pressão em Pa. A leitura de WAV e o master estéreo ainda precisam de integração.

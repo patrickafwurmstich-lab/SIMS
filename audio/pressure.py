@@ -32,13 +32,16 @@ class MicCommands:
 
 
 class PressureMixer:
-    def __init__(self, library, rate, volts_per_pa, gain_db, pad=False, *, source_ohms=150.):
+    def __init__(self, library, rate, volts_per_pa, gain_db, pad=False, *, source_ohms=150., channels=128):
+        if type(channels) is not int or not 1 <= channels <= 128:
+            raise ValueError("Expected 1 to 128 MIC channels")
+        self._channels = channels
         if rate not in (48000, 96000) or not isinstance(gain_db, int) or not 5 <= gain_db <= 60:
             raise ValueError("Invalid sample rate or gain")
         if not isinstance(pad, bool):
             raise TypeError("Expected a boolean PAD")
-        scale = np.array(np.broadcast_to(volts_per_pa, (128,)), dtype=np.float64, copy=True)
-        loads = np.array(np.broadcast_to(source_ohms, (128,)), dtype=np.float64, copy=True)
+        scale = np.array(np.broadcast_to(volts_per_pa, (channels,)), dtype=np.float64, copy=True)
+        loads = np.array(np.broadcast_to(source_ohms, (channels,)), dtype=np.float64, copy=True)
         if not np.all(np.isfinite(loads) & (loads >= 0) & (loads <= 600)):
             raise ValueError("Source resistance must be within 0 to 600 ohms")
         lib = ct.CDLL(str(Path(library).resolve()))
@@ -53,7 +56,13 @@ class PressureMixer:
         self._reader = self._history = None
         self.rate = int(rate)
         self._lib = lib
-        if np.all(loads == 150.):
+        if channels != 128:
+            create = lib.sims_create_channels
+            vector = np.ctypeslib.ndpointer(dtype=np.float64, shape=(channels,))
+            create.argtypes = [ct.c_uint, ct.c_uint, ct.c_int, ct.c_int, vector, vector]
+            create.restype = ct.c_void_p
+            self._handle = create(channels, self.rate, gain_db, pad, scale, loads)
+        elif np.all(loads == 150.):
             self._handle = lib.sims_create(int(rate), gain_db, pad, scale)
         else:
             create = lib.sims_create_loaded
@@ -64,13 +73,17 @@ class PressureMixer:
             raise ValueError("Cannot initialize mixer. Check sensitivity in V/Pa")
         self._release = weakref.finalize(self, lib.sims_destroy, self._handle)
 
+    @property
+    def channels(self):
+        return self._channels
+
     def process(self, pressure_pa, commands=()):
         """Commands are (channel, sample offset, gain dB, PAD boolean)."""
         if not self._handle:
             raise RuntimeError("Closed mixer")
         src = np.require(pressure_pa, dtype=np.float32, requirements=["C", "A"])
-        if src.shape != (128, 128):
-            raise ValueError("Expected 128 channels by 128 samples")
+        if src.shape != (self.channels, 128):
+            raise ValueError(f"Expected {self.channels} channels by 128 samples")
         out = np.empty(128, dtype=np.float32)
         if type(commands) is MicCommands:
             data = commands._data
@@ -91,7 +104,7 @@ class PressureMixer:
         if not ok:
             raise ValueError("Invalid pressure block")
         if self._history is not None and self._accumulate is not None:
-            self._accumulate(self._handle, self._pairs, 256)
+            self._accumulate(self._handle, self._pairs, self.channels * 2)
         elif self._history is not None:
             _, rows = self._read_levels()
             np.maximum(self._history[:, 0], rows[:, 3], out=self._history[:, 0])
@@ -114,13 +127,13 @@ class PressureMixer:
         if self._reader is None:
             read = self._lib.sims_meters
             read.argtypes = [ct.c_void_p, np.ctypeslib.ndpointer(dtype=np.float64,
-                             shape=(128, 7), flags="C_CONTIGUOUS"), ct.c_uint]
+                             shape=(self.channels, 7), flags="C_CONTIGUOUS"), ct.c_uint]
             read.restype = ct.c_ulonglong
             self._reader = read
 
     def _read_levels(self):
         self._bind_reader()
-        data = np.empty((128, 7), dtype=np.float64)
+        data = np.empty((self.channels, 7), dtype=np.float64)
         end = self._reader(self._handle, data, data.size)
         if not end:
             raise RuntimeError("No accepted block")
@@ -131,7 +144,7 @@ class PressureMixer:
         if not isinstance(enabled, bool):
             raise TypeError("Expected boolean")
         self._bind_reader()
-        self._history = np.zeros((128, 2)) if enabled else None
+        self._history = np.zeros((self.channels, 2)) if enabled else None
 
         self._pairs = None
         self._accumulate = getattr(self._lib, "sims_accumulate", None)
@@ -147,7 +160,7 @@ class PressureMixer:
         if channel is None:
             self._history.fill(0)
         elif (isinstance(channel, (int, np.integer)) and
-              not isinstance(channel, bool) and 0 <= channel < 128):
+              not isinstance(channel, bool) and 0 <= channel < self.channels):
             self._history[int(channel)] = 0
         else:
             raise ValueError("Invalid MIC channel")

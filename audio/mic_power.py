@@ -11,7 +11,9 @@ _STEPS = np.arange(1, 129, dtype=np.float64)
 
 
 class MicPower:
-    def __init__(self, rate, *, startup_ms=250., fade_ms=5., batch_ramps=False):
+    def __init__(self, rate, *, startup_ms=250., fade_ms=5., batch_ramps=False, channels=128):
+        if type(channels) is not int or not 1 <= channels <= 128:
+            raise ValueError("Expected 1 to 128 MIC channels")
         if rate not in (48000, 96000):
             raise ValueError("Expected 48 or 96 kHz")
         if not (math.isfinite(startup_ms) and startup_ms >= 0 and
@@ -23,7 +25,7 @@ class MicPower:
         self._rate = int(rate)
         self._delay = round(rate * startup_ms / 1000)
         self._fade = max(1, round(rate * fade_ms / 1000))
-        self._state = [(None, False, 0, 0)] * 128
+        self._state = [(None, False, 0, 0)] * channels
 
     def process(self, mixer, pressure_pa, commands=(), *, switches=()):
         """Switch rows: (channel, offset, kind, phantom_enabled).
@@ -34,11 +36,11 @@ class MicPower:
         if mixer.rate != self._rate:
             raise ValueError("Mixer and power sample rates differ")
         x = np.array(pressure_pa, dtype=np.float32, copy=True)
-        if x.shape != (128, 128) or not np.isfinite(x).all():
-            raise ValueError("Expected finite 128 by 128 pressures")
+        if x.shape != (len(self._state), 128) or not np.isfinite(x).all():
+            raise ValueError(f"Expected finite {len(self._state)} by 128 pressures")
         changes = {}
         for ch, offset, kind, power in switches:
-            if any(type(i) is not int or not 0 <= i < 128 for i in (ch, offset)):
+            if any(type(i) is not int or not 0 <= i < 128 for i in (ch, offset)) or ch >= len(self._state):
                 raise ValueError("Invalid channel or offset")
             if kind not in (None, "dynamic", "condenser") or type(power) is not bool:
                 raise ValueError("Invalid microphone or power")

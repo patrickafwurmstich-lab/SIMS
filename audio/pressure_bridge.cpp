@@ -2,18 +2,22 @@
 #include "pressure_mixer.hpp"
 
 extern "C" {
-audio::PressureMixer* sims_create_loaded(unsigned rate, int gain, int pad,
+audio::PressureMixer* sims_create_channels(unsigned channels, unsigned rate, int gain, int pad,
                                   const double* sensitivity, const double* ohms) noexcept {
-    if(!sensitivity) return nullptr;
+    if(!channels || channels>128 || !sensitivity) return nullptr;
     try {
         audio::MicMixer::Configs cfg{};
         audio::PressureMixer::Sensitivities s{};
-        for(unsigned c=0;c<128;++c){
+        for(unsigned c=0;c<channels;++c){
             cfg[c]={c,2046,ohms ? ohms[c] : 150.0};
             s[c]=sensitivity[c];
         }
-        return new audio::PressureMixer(rate,{gain,pad!=0},cfg,s);
+        return new audio::PressureMixer(rate,{gain,pad!=0},cfg,s,channels);
     } catch(...) { return nullptr; }
+}
+audio::PressureMixer* sims_create_loaded(unsigned rate, int gain, int pad,
+                                  const double* sensitivity, const double* ohms) noexcept {
+    return sims_create_channels(128,rate,gain,pad,sensitivity,ohms);
 }
 audio::PressureMixer* sims_create(unsigned rate, int gain, int pad,
                                   const double* sensitivity) noexcept {
@@ -21,11 +25,11 @@ audio::PressureMixer* sims_create(unsigned rate, int gain, int pad,
 }
 void sims_destroy(audio::PressureMixer* p) noexcept { delete p; }
 
-// Contiguous planar buffer of 128 x 128 floats. Output: 128 mono frames.
+// Contiguous planar buffer of channels x 128 floats. Output: 128 mono frames.
 int sims_process(audio::PressureMixer* p,const float* pa,float* out) noexcept {
     if(!p || !pa || !out) return 0;
     audio::MicMixer::Sources src{};
-    for(unsigned c=0;c<128;++c) src[c]={pa+128*c,128};
+    for(unsigned c=0;c<p->channels();++c) src[c]={pa+128*c,128};
     return p->process(src,{out,128});
 }
 
@@ -41,7 +45,7 @@ int sims_events(audio::PressureMixer* p,const float* pa,float* out,
         for(unsigned i=0;i<count;++i){
             const int* r=rows+4*i;
             int c=r[0],offset=r[1];
-            if(c<0 || c>=128 || offset<0 || offset>=128 ||
+            if(c<0 || unsigned(c)>=p->channels() || offset<0 || offset>=128 ||
                c*128+offset<=last || r[2]<5 || r[2]>60 ||
                (r[3]!=0 && r[3]!=1)) return 0;
             last=c*128+offset;
@@ -50,7 +54,7 @@ int sims_events(audio::PressureMixer* p,const float* pa,float* out,
             commands[c]={storage.data()+storage.size()-n,n};
         }
         audio::MicMixer::Sources src{};
-        for(unsigned c=0;c<128;++c) src[c]={pa+128*c,128};
+        for(unsigned c=0;c<p->channels();++c) src[c]={pa+128*c,128};
         return p->process(src,{out,128},commands);
     } catch(...) { return 0; }
 }
@@ -59,8 +63,8 @@ int sims_events(audio::PressureMixer* p,const float* pa,float* out,
 // Query only on the owning thread, between calls to process.
 extern "C" unsigned long long sims_meters(const audio::PressureMixer* p,
                                            double* rows, unsigned count) noexcept {
-    if(!p || !rows || count!=128*7 || !p->clock()) return 0;
-    for(const auto& s:p->stats()){
+    if(!p || !rows || count!=p->channels()*7 || !p->clock()) return 0;
+    for(const auto& s:std::span(p->stats()).first(p->channels())){
         const auto m=s.peaks.margins();
         *rows++=s.peaks.input;
         *rows++=m.input_margin;
@@ -73,11 +77,11 @@ extern "C" unsigned long long sims_meters(const audio::PressureMixer* p,
     return p->clock();
 }
 
-// Compact optional history. Caller owns 128 pairs of doubles.
+// Compact optional history. Caller owns one pair per channel of doubles.
 extern "C" void sims_accumulate(const audio::PressureMixer* p, double* history,
                                 unsigned count) noexcept {
-    if (!p || !history || count != 256) return;
-    for (const auto& s : p->stats()) {
+    if (!p || !history || count != p->channels()*2) return;
+    for (const auto& s : std::span(p->stats()).first(p->channels())) {
         history[0] = std::max(history[0], double(s.adc.demand));
         history[1] += double(s.adc.over);
         history += 2;

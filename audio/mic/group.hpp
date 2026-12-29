@@ -47,7 +47,7 @@ class GroupMic {
     std::array<unsigned,C> owner{};
     std::array<double,76> table;
     std::vector<MicNoise> noise;
-    const unsigned rate_hz;
+    const unsigned rate_hz, active;
     std::array<std::array<float,128>,C> pending;
 
     static bool same(Events x,Events y){
@@ -59,16 +59,19 @@ class GroupMic {
         return true;
     }
 public:
-    GroupMic(unsigned rate,Setting s,const std::array<MicConfig,C>& cfg):rate_hz(rate){
+    GroupMic(unsigned rate,Setting s,const std::array<MicConfig,C>& cfg,unsigned channels=C):rate_hz(rate),active(channels){
+        if(!active || active>C)throw std::invalid_argument("channels");
         if((rate!=48000&&rate!=96000)||!Limits::make(s))throw std::invalid_argument("group");
         for(int i=-15;i<=60;i++)table[i+15]=std::pow(10.,i/20.);
         control[0].init(rate,table[s.gain_db+15-(s.pad?20:0)],s.pad?.1:1,2*(s.gain_db+15-(s.pad?20:0))+unsigned(s.pad));
-        noise.reserve(C);for(auto c:cfg)noise.emplace_back(rate,c);
+        noise.reserve(active);
+        for(unsigned i=0;i<active;++i)noise.emplace_back(rate,cfg[i]);
     }
 private:
     // Refuse malformed event lists atomically, before any ramp or noise advance.
     bool advance(const std::array<Events,C>& es){
-        for(auto q:es){
+        for(unsigned c=active;c<C;c++)if(!es[c].empty())return false;
+        for(auto q:std::span(es).first(active)){
             unsigned last=0;
             for(auto e:q){if(e.offset<last||e.offset>=128||!Limits::make(e.setting))return false;last=e.offset;}
         }
@@ -77,7 +80,7 @@ private:
         std::array<unsigned,152> canonical;
         canonical.fill(C);
         std::array<unsigned,C> representative{};
-        for(unsigned c=0;c<C;c++)if(owner[c]==c){
+        for(unsigned c=0;c<active;c++)if(owner[c]==c){
             auto k=control[c].settled_key();
             if(k==152)representative[c]=c;
             else {
@@ -86,12 +89,12 @@ private:
                 representative[c]=j;
             }
         }
-        for(auto& o:owner)o=representative[o];
-        std::array<unsigned,C> head,next,newowner;
+        for(auto& o:std::span(owner).first(active))o=representative[o];
+        std::array<unsigned,C> head,next,newowner{};
         head.fill(C);
         // Prior owner is always the first (lowest index) member.
         // Copy history of every newly split branch before advancing ANY branch.
-        for(unsigned c=0;c<C;c++){
+        for(unsigned c=0;c<active;c++){
             unsigned old=owner[c],j=head[old];
             while(j!=C&&!same(es[c],es[j]))j=next[j];
             if(j==C){
@@ -101,12 +104,12 @@ private:
             newowner[c]=j;
         }
         owner=newowner;
-        for(unsigned c=0;c<C;c++)if(owner[c]==c)control[c].advance(es[c],table,traj[c]);
+        for(unsigned c=0;c<active;c++)if(owner[c]==c)control[c].advance(es[c],table,traj[c]);
         return true;
     }
 public:
-    std::optional<unsigned> remaining(unsigned c)const noexcept{if(c>=C)return {};return control[owner[c]].remaining();}
-    unsigned groups()const{unsigned n=0;for(unsigned c=0;c<C;c++)n+=owner[c]==c;return n;}
+    std::optional<unsigned> remaining(unsigned c)const noexcept{if(c>=active)return {};return control[owner[c]].remaining();}
+    unsigned groups()const{unsigned n=0;for(unsigned c=0;c<active;c++)n+=owner[c]==c;return n;}
 private:
     LivePreamp::Peaks render(unsigned c,std::span<const float,128> x,std::span<float,128> out){
         auto& t=traj[owner[c]];
@@ -128,14 +131,14 @@ public:
     // Inputs may alias mixer planes; commit occurs after all source reads.
     [[nodiscard]] bool capture_block(const Sources& src,Mixer& m,
                                      const std::array<Events,C>& es,Stats& stats) noexcept{
-        if(m.rate()!=rate_hz||m.input(C-1).size()!=128)return false;
-        for(auto x:src)if(x.size()!=128)return false;
+        if(m.rate()!=rate_hz||m.input(active-1).size()!=128)return false;
+        for(auto x:std::span(src).first(active))if(x.size()!=128)return false;
         if(!advance(es))return false;
-        for(unsigned c=0;c<C;c++){
+        for(unsigned c=0;c<active;c++){
             auto p=render(c,std::span<const float,128>(src[c].data(),128),pending[c]);
             stats[c]={p,adc24(pending[c])};
         }
-        for(unsigned c=0;c<C;c++)std::copy(pending[c].begin(),pending[c].end(),m.input(c).begin());
+        for(unsigned c=0;c<active;c++)std::copy(pending[c].begin(),pending[c].end(),m.input(c).begin());
         return true;
     }
 

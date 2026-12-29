@@ -10,8 +10,8 @@ public:
     using Commands = std::array<front::Events, 128>;
     using Configs = std::array<front::MicConfig, 128>;
 
-    MicMixer(unsigned rate, front::Setting initial, const Configs& configs)
-        : mixer({rate, 128, 128}), mic(rate, initial, configs) {}
+    MicMixer(unsigned rate, front::Setting initial, const Configs& configs, unsigned channels=128)
+        : mixer({rate, channels, 128}), mic(rate, initial, configs, channels) {}
 
     // No partial advancement on a malformed block. Keep the last valid meters.
     [[nodiscard]] bool process(const Sources& inputs, std::span<float> output,

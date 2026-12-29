@@ -7,9 +7,9 @@ class PressureMixer {
 public:
     using Sensitivities = std::array<double,128>; // open circuit V/Pa
     PressureMixer(unsigned rate, front::Setting initial, const MicMixer::Configs& configs,
-                  const Sensitivities& sensitivity)
-        : mixer(rate,initial,configs), scale(sensitivity) {
-        for(double s:scale)
+                  const Sensitivities& sensitivity, unsigned channels=128)
+        : mixer(rate,initial,configs,channels), scale(sensitivity), active(channels) {
+        for(double s:std::span(scale).first(active))
             if(!std::isfinite(s) || s<=0) throw std::invalid_argument("sensitivity");
     }
 
@@ -18,7 +18,7 @@ public:
         auto reject=[&](){ std::fill(out.begin(),out.end(),0.f); return false; };
         if(out.size()!=128) return reject();
         MicMixer::Sources inputs{};
-        for(unsigned c=0;c<128;++c){
+        for(unsigned c=0;c<active;++c){
             if(pressure[c].size()!=128) return reject();
             inputs[c]=volts[c];
             for(unsigned i=0;i<128;++i){
@@ -31,6 +31,7 @@ public:
         return mixer.process(inputs,out,commands);
     }
     const MicMixer::Stats& stats() const noexcept { return mixer.stats(); }
+    unsigned channels() const noexcept { return active; }
     Tick clock() const noexcept { return mixer.clock(); }
     [[nodiscard]] bool smooth_gain(unsigned c,float gain) noexcept {
         return mixer.smooth_gain(c,gain);
@@ -38,6 +39,7 @@ public:
 private:
     MicMixer mixer;
     Sensitivities scale;
+    const unsigned active;
     std::array<std::array<float,128>,128> volts{};
 };
 }
