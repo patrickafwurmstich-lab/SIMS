@@ -1,7 +1,0 @@
-build/
-local-*/
-__pycache__/
-*.exe
-*.obj
-*.bin
-Resultado-WASAPI*.txt

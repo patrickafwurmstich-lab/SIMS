@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(SIMS LANGUAGES CXX)
+add_library(sims_audio INTERFACE)
+target_compile_features(sims_audio INTERFACE cxx_std_20)
+target_include_directories(sims_audio INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_library(SIMS::audio ALIAS sims_audio)

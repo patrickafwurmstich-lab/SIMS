@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+.venv/
+*.bin
+*.exe
+*.obj
+Resultado-WASAPI*.txt
