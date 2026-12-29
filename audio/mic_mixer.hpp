@@ -29,6 +29,7 @@ public:
         return mixer.smooth_gain(channel, linear);
     }
     const Stats& stats() const noexcept { return meters; }
+    std::span<const float> plane(unsigned c) noexcept { return mixer.input(c); }
     Tick clock() const noexcept { return mixer.clock(); }
     unsigned rate() const noexcept { return mixer.rate(); }
 

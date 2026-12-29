@@ -32,6 +32,7 @@ public:
     }
     const MicMixer::Stats& stats() const noexcept { return mixer.stats(); }
     unsigned channels() const noexcept { return active; }
+    std::span<const float> plane(unsigned c) noexcept { return mixer.plane(c); }
     Tick clock() const noexcept { return mixer.clock(); }
     [[nodiscard]] bool smooth_gain(unsigned c,float gain) noexcept {
         return mixer.smooth_gain(c,gain);

@@ -184,3 +184,15 @@ class PressureMixer:
                     over_samples=data[:, 4].astype(int),
                     full_samples=data[:, 5].astype(int),
                     invalid_samples=data[:, 6].astype(int))
+
+    def planes(self):
+        """Copy the most recent accepted block, post ADC and pre fader."""
+        if not self._handle:
+            raise RuntimeError("Closed mixer")
+        get = self._lib.sims_planes
+        get.argtypes = [ct.c_void_p, self._lib.sims_process.argtypes[1], ct.c_uint]
+        get.restype = ct.c_int
+        data = np.empty((self.channels, 128), dtype=np.float32)
+        if not get(self._handle, data, data.size):
+            raise RuntimeError("No accepted block")
+        return data

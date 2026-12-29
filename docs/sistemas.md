@@ -179,3 +179,15 @@ python -m audio.wav_mic sims_pressure.dll previa.wav voz.wav baixo.wav --gain 40
 
 Use arquivos separados WAV PCM mono de 16 ou 24 bits, todos na mesma taxa, 48000 Hz ou 96000 Hz com --rate 96000. Início comum, silêncio de entrada após o fim de cada pista e duração da mais longa. O motor mantém o ruído eletrônico. A calibração virtual padrão associa 1 de amplitude digital a 1 Pa e usa 10 mV/Pa. Não recupera o nível acústico da gravação. A linha de comando aplica ganho e PAD (--pad) comuns. Para ajustes por canal use blocks e os comandos do PressureMixer. O leitor não aplica Phantom automaticamente.
 A prévia é mono PCM24 com limitação digital na escrita e contagem de excessos da soma separada dos medidores ADC. O histórico MIC inclui o preenchimento do último bloco. Escolha um arquivo de saída novo. Sem reprodução ao vivo, reamostragem ou processamento de WAV estéreo.
+
+### Bancada estéreo SIMS Mix 8
+No Windows, use Python com Tk, CMake e compilador C++20. Na raiz do repositório execute
+
+```powershell
+python -m pip install -r requirements.txt sounddevice
+cmake -S . -B build -DSIMS_PYTHON=ON
+cmake --build build --config Release
+python -m audio.desk build/Release/sims_pressure.dll
+```
+
+Ajuste o caminho da DLL se o gerador produzir outro diretório. Abra até oito WAV mono PCM16/24 de 48 kHz. Os nomes aparecem na ordem dos canais. A mesa inicia com Master a −12 dB. Reproduzir recomeça do início e usa a saída padrão. PAN usa potência constante, Mute prevalece sobre Solo, e é possível solar vários canais. As mudanças de nível passam por uma rampa de 128 amostras. Exportar LR usa os ajustes do instante do clique e grava WAV estéreo PCM24 em arquivo novo. A soma é limitada somente na saída e o contador mostra excessos. Pré MIC fixo em 40 dB, sem PAD nesta janela. A leitura de disco e a reprodução compartilham uma thread de trabalho. Não há garantia de baixa latência. O dispositivo físico e a janela ainda precisam de validação no Windows.

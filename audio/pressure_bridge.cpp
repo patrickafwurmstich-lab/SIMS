@@ -87,3 +87,13 @@ extern "C" void sims_accumulate(const audio::PressureMixer* p, double* history,
         history += 2;
     }
 }
+
+// Snapshot of post-ADC channels, before mono summation.
+extern "C" int sims_planes(audio::PressureMixer* p, float* dest, unsigned count) noexcept {
+    if (!p || !dest || !p->clock() || count != p->channels()*128) return 0;
+    for (unsigned c=0; c<p->channels(); ++c) {
+        auto src = p->plane(c);
+        std::copy(src.begin(), src.end(), dest + 128*c);
+    }
+    return 1;
+}
