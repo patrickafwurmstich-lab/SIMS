@@ -55,3 +55,20 @@ int sims_events(audio::PressureMixer* p,const float* pa,float* out,
     } catch(...) { return 0; }
 }
 }
+
+// Query only on the owning thread, between calls to process.
+extern "C" unsigned long long sims_meters(const audio::PressureMixer* p,
+                                           double* rows, unsigned count) noexcept {
+    if(!p || !rows || count!=128*7 || !p->clock()) return 0;
+    for(const auto& s:p->stats()){
+        const auto m=s.peaks.margins();
+        *rows++=s.peaks.input;
+        *rows++=m.input_margin;
+        *rows++=m.pre_margin;
+        *rows++=s.adc.demand;
+        *rows++=double(s.adc.over);
+        *rows++=double(s.adc.full);
+        *rows++=double(s.peaks.invalid)+double(s.adc.invalid);
+    }
+    return p->clock();
+}

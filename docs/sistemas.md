@@ -140,3 +140,6 @@ mono = power.process(mixer, planes, switches=[
 ```
 
 Cada evento define canal, amostra no bloco, tipo e chave P48. Envie somente mudanças. Use None para desconexão. O dinâmico independe da chave. O condensador modelado aguarda a alimentação e reinicia a espera se ela for interrompida. A transição atua sobre o sinal antes do pré e preserva o ruído eletrônico. Os tempos são ilustrativos e configuráveis. O modelo não calcula tensão, corrente ou transientes elétricos reais.
+
+### Medição MIC por bloco
+Recompile a ponte C++ e consulte PressureMixer.meters() após processar um bloco. A leitura copia o último bloco aceito em ordem física dos 128 canais. Margens negativas indicam excesso na entrada ou no pré simulado. adc_peak_dbfs mede a demanda antes da quantização e pode passar de 0 dBFS. full_samples inclui o limite exato. clip indica somente excesso (over_samples > 0). A consulta não aplica saturação nem desenha a interface.
