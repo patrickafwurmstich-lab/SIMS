@@ -1,6 +1,6 @@
 # SIMS — simulador de som e palco
 
-O repositório reúne os sistemas recuperados do simulador. O mixer e a entrada de microfone são bibliotecas C++20. A acústica é uma referência numérica Python independente. A integração entre as duas partes e a interface do simulador ainda estão em aberto.
+O repositório reúne os sistemas recuperados do simulador. A classe audio::MicMixer reúne entrada MIC e mixer em C++20. A acústica é uma referência numérica Python independente. A integração entre as duas partes e a interface do simulador ainda estão em aberto.
 
 | Diretório | Função |
 | --- | --- |
