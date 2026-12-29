@@ -68,7 +68,9 @@ class PressureMixer:
             ok = self._lib.sims_process(self._handle, src, out)
         if not ok:
             raise ValueError("Invalid pressure block")
-        if self._history is not None:
+        if self._history is not None and self._accumulate is not None:
+            self._accumulate(self._handle, self._pairs, 256)
+        elif self._history is not None:
             _, rows = self._read_levels()
             np.maximum(self._history[:, 0], rows[:, 3], out=self._history[:, 0])
             self._history[:, 1] += rows[:, 4]
@@ -108,6 +110,14 @@ class PressureMixer:
             raise TypeError("Expected boolean")
         self._bind_reader()
         self._history = np.zeros((128, 2)) if enabled else None
+
+        self._pairs = None
+        self._accumulate = getattr(self._lib, "sims_accumulate", None)
+        if enabled and self._accumulate is not None:
+            pair_ptr = ct.POINTER(ct.c_double)
+            self._accumulate.argtypes = [ct.c_void_p, pair_ptr, ct.c_uint]
+            self._accumulate.restype = None
+            self._pairs = self._history.ctypes.data_as(pair_ptr)
 
     def clear_peaks(self, channel=None):
         if not self._handle or self._history is None:

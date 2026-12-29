@@ -40,6 +40,7 @@ class MicPower:
                 raise ValueError("Duplicate switch")
             changes[ch][offset] = kind, power
 
+        envelopes = {}
         pending = self._state.copy()
         for ch, (kind, power, wait, level) in enumerate(self._state):
             events = changes.get(ch, {})
@@ -50,6 +51,13 @@ class MicPower:
                 if not enabled and level == 0:
                     x[ch].fill(0)
                     continue
+            # Equal initial state and switches produce one shared envelope.
+            key = (self._state[ch], tuple(events.items()))
+            if key in envelopes:
+                curve, pending[ch] = envelopes[key]
+                np.multiply(x[ch], curve, out=x[ch])
+                continue
+            curve = np.empty(128, dtype=np.float64)
             for i in range(128):
                 if i in events:
                     old = kind == "condenser" and power
@@ -62,8 +70,10 @@ class MicPower:
                 if wait:
                     wait -= 1
                 level = min(self._fade, level + 1) if active else max(0, level - 1)
-                x[ch, i] = float(x[ch, i]) * (level / self._fade)
+                curve[i] = level / self._fade
             pending[ch] = kind, power, wait, level
+            envelopes[key] = curve, pending[ch]
+            np.multiply(x[ch], curve, out=x[ch])
         out = mixer.process(x, commands)
         self._state = pending
         return out

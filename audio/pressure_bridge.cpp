@@ -72,3 +72,14 @@ extern "C" unsigned long long sims_meters(const audio::PressureMixer* p,
     }
     return p->clock();
 }
+
+// Compact optional history. Caller owns 128 pairs of doubles.
+extern "C" void sims_accumulate(const audio::PressureMixer* p, double* history,
+                                unsigned count) noexcept {
+    if (!p || !history || count != 256) return;
+    for (const auto& s : p->stats()) {
+        history[0] = std::max(history[0], double(s.adc.demand));
+        history[1] += double(s.adc.over);
+        history += 2;
+    }
+}
