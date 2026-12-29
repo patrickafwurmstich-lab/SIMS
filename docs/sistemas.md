@@ -146,3 +146,6 @@ Recompile a ponte C++ e consulte PressureMixer.meters() após processar um bloco
 
 ### Histórico opcional de ganho MIC
 Use mixer.track_peaks() para começar do zero antes do próximo bloco. mixer.peak_history() devolve max_dbfs (−inf sem sinal), clip_latched e over_samples acumulados por canal, inclusive entre consultas. mixer.clear_peaks(0) limpa o primeiro canal e mixer.clear_peaks() limpa todos. mixer.track_peaks(False) descarta o histórico e desativa a coleta. O recurso começa desligado. Use na mesma thread do processamento offline.
+
+### Sequências repetidas de ganho e PAD
+Para repetir os mesmos eventos em vários blocos, crie uma vez `from audio.pressure import MicCommands` e `plano = MicCommands(eventos)` antes do processamento. Use `mixer.process(planes, plano)` ou `power.process(mixer, planes, commands=plano)`. Cada chamada reaplica os eventos com deslocamentos relativos ao bloco. Alterar a lista original não modifica o plano. Para controles ao vivo, continue enviando somente as mudanças em lista.

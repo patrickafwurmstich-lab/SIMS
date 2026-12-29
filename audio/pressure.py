@@ -5,6 +5,27 @@ from pathlib import Path
 import numpy as np
 
 
+class MicCommands:
+    """Validated copy of a repeatable one-block MIC command sequence."""
+    __slots__ = ("_data",)
+
+    def __init__(self, commands):
+        rows = []
+        for channel, offset, gain, pad in commands:
+            if any(isinstance(v, bool) or not isinstance(v, (int, np.integer))
+                   for v in (channel, offset, gain)) or not isinstance(pad, (bool, np.bool_)):
+                raise TypeError("Expected integer channel, offset, gain and boolean PAD")
+            if not (0 <= channel < 128 and 0 <= offset < 128 and 5 <= gain <= 60):
+                raise ValueError("MIC command outside range")
+            rows.append((int(channel), int(offset), int(gain), int(pad)))
+        if rows:
+            rows.sort()
+            if any(a[:2] == b[:2] for a, b in zip(rows, rows[1:])):
+                raise ValueError("Duplicate channel and offset")
+        raw = np.asarray(rows, dtype=np.intc).tobytes()
+        self._data = np.frombuffer(raw, dtype=np.intc).reshape(-1, 4)
+
+
 class PressureMixer:
     def __init__(self, library, rate, volts_per_pa, gain_db, pad=False, *, source_ohms=150.):
         if rate not in (48000, 96000) or not isinstance(gain_db, int) or not 5 <= gain_db <= 60:
@@ -46,24 +67,20 @@ class PressureMixer:
         if src.shape != (128, 128):
             raise ValueError("Expected 128 channels by 128 samples")
         out = np.empty(128, dtype=np.float32)
-        rows = []
-        for channel, offset, gain, pad in commands:
-            if any(isinstance(v, bool) or not isinstance(v, (int, np.integer))
-                   for v in (channel, offset, gain)) or not isinstance(pad, (bool, np.bool_)):
-                raise TypeError("Expected integer channel, offset, gain and boolean PAD")
-            if not (0 <= channel < 128 and 0 <= offset < 128 and 5 <= gain <= 60):
-                raise ValueError("MIC command outside range")
-            rows.append((int(channel), int(offset), int(gain), int(pad)))
-        if rows:
-            rows.sort()
-            if any(a[:2] == b[:2] for a, b in zip(rows, rows[1:])):
-                raise ValueError("Duplicate channel and offset")
-            data = np.array(rows, dtype=np.intc)
+        if type(commands) is MicCommands:
+            data = commands._data
+        elif type(commands) in (tuple, list) and not commands:
+            data = None
+        else:
+            data = MicCommands(commands)._data
+        if data is not None and len(data):
+            if data.shape != (len(data), 4):
+                raise ValueError("Invalid command matrix")
             fn = self._lib.sims_events
             fn.argtypes = self._lib.sims_process.argtypes + [
-                np.ctypeslib.ndpointer(dtype=np.intc, flags="C_CONTIGUOUS"), ct.c_uint]
+                np.ctypeslib.ndpointer(dtype=np.intc, ndim=2, flags=("C_CONTIGUOUS", "ALIGNED")), ct.c_uint]
             fn.restype = ct.c_int
-            ok = fn(self._handle, src, out, data, len(rows))
+            ok = fn(self._handle, src, out, data, len(data))
         else:
             ok = self._lib.sims_process(self._handle, src, out)
         if not ok:
