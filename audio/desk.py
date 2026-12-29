@@ -144,9 +144,51 @@ def main(library):
     master = tk.DoubleVar(value=-12)
     snapshot = [None]
 
+    # Immutable Strip objects are shared safely until the next edit.
+    banks = [None, None]
+    active = tk.IntVar(value=0)
+    restoring = False
+
     def update(*_):
+        if restoring:
+            return
         snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i], dynamics=settings[i])
                              for i,row in enumerate(controls[:len(paths)])), master.get())
+
+        banks[active.get()] = snapshot[0]
+
+    def select_bank():
+        nonlocal restoring
+        target = banks[active.get()]
+        if target is None:
+            return
+        channels, level = target
+        restoring = True
+        try:
+            for panel in panels.values():
+                panel.destroy()
+            panels.clear()
+            for i, strip in enumerate(channels):
+                tones[i], settings[i] = strip.tone, strip.dynamics
+                values = (strip.db, strip.pan, strip.mute, strip.solo, strip.gain,
+                          strip.pad, strip.condenser, strip.phantom, strip.source_db)
+                for var, value in zip(controls[i], values):
+                    var.set(value)
+            master.set(level)
+        finally:
+            restoring = False
+        # The audio thread sees one complete change at a block boundary.
+        snapshot[0] = target
+        copy_button.configure(text="Copiar B → A" if active.get() else "Copiar A → B")
+
+    def copy_bank():
+        from tkinter import messagebox
+        other = 1 - active.get()
+        if banks[other] != snapshot[0] and not messagebox.askyesno(
+                "Copiar mix", f"Substituir os ajustes de {'AB'[other]} pela mix atual?",
+                parent=root):
+            return
+        banks[other] = snapshot[0]
 
     def load():
         files = filedialog.askopenfilenames(filetypes=[("WAV", "*.wav")])
@@ -162,6 +204,7 @@ def main(library):
         panels.clear()
         settings[:] = [Dynamics() for _ in range(8)]
         tones[:] = [Tone() for _ in range(8)]
+        active.set(0)
         paths[:] = files
         for i, (frame, label) in enumerate(strips):
             label.configure(text=Path(files[i]).stem if i < len(files) else "—")
@@ -172,6 +215,10 @@ def main(library):
                 v.set(value)
         master.set(-12)
         update()
+        banks[1] = snapshot[0]
+        copy_button.configure(text="Copiar A → B")
+        for widget in comparison:
+            widget.configure(state="normal")
         status.set(f"{len(files)} pistas • 48 kHz • saída estéreo")
 
     def start(save=False):
@@ -189,6 +236,9 @@ def main(library):
         clear()
         for button in actions:
             button.configure(state="disabled")
+        if save:
+            for widget in comparison:
+                widget.configure(state="disabled")
         halt.configure(state="disabled" if save else "normal")
         status.set("Exportando os ajustes atuais…" if save else "Reproduzindo…")
         fixed = snapshot[0]
@@ -213,7 +263,7 @@ def main(library):
             root.after(80, finish)
             return
         status.set(results.get())
-        for button in actions:
+        for button in [*actions, *comparison]:
             button.configure(state="normal")
         halt.configure(state="disabled")
 
@@ -226,6 +276,18 @@ def main(library):
         button.pack(side="left", padx=3)
     ttk.Button(bar,text="Limpar CLIP",command=clear).pack(side="left")
     ttk.Label(bar,text="  Picos dBFS • Redução G / C em dB • 48 V simulado").pack(side="left")
+    compare_bar = ttk.Frame(root)
+    compare_bar.grid(row=2, columnspan=9, sticky="w", padx=8)
+    ttk.Label(compare_bar, text="Mix ativa").pack(side="left")
+    comparison = [ttk.Radiobutton(compare_bar, text=name, variable=active,
+                                  value=i, command=select_bank)
+                  for i, name in enumerate("AB")]
+    copy_button = ttk.Button(compare_bar, text="Copiar A → B", command=copy_bank)
+    comparison.append(copy_button)
+    for widget in comparison:
+        widget.configure(state="disabled")
+        widget.pack(side="left", padx=5)
+    ttk.Label(compare_bar, text="A e B são reiniciadas ao abrir outras pistas.").pack(side="left")
     strips = []
     for i in range(9):
         f = ttk.LabelFrame(root, text=f"MIC {i+1:02}" if i<8 else "Master LR", padding=4)
@@ -268,7 +330,7 @@ def main(library):
         for child in f.winfo_children():
             if isinstance(child, (tk.Scale, ttk.Checkbutton, ttk.Button)):
                 child.configure(state="disabled")
-    ttk.Label(root,textvariable=status,padding=8,wraplength=850).grid(row=2,columnspan=9,sticky="w")
+    ttk.Label(root,textvariable=status,padding=8,wraplength=850).grid(row=3,columnspan=9,sticky="w")
     root.protocol("WM_DELETE_WINDOW",lambda: (stop.set(),root.destroy()))
     root.mainloop()
 
