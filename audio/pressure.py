@@ -24,6 +24,7 @@ class PressureMixer:
         lib.sims_destroy.restype = None
         lib.sims_process.argtypes = [ct.c_void_p, f32, f32]
         lib.sims_process.restype = ct.c_int
+        self.rate = int(rate)
         self._lib = lib
         if np.all(loads == 150.):
             self._handle = lib.sims_create(int(rate), gain_db, pad, scale)

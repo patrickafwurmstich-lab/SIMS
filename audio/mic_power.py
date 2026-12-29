@@ -14,6 +14,7 @@ class MicPower:
         if not (math.isfinite(startup_ms) and startup_ms >= 0 and
                 math.isfinite(fade_ms) and fade_ms > 0):
             raise ValueError("Invalid timing")
+        self._rate = int(rate)
         self._delay = round(rate * startup_ms / 1000)
         self._fade = max(1, round(rate * fade_ms / 1000))
         self._state = [(None, False, 0, 0)] * 128
@@ -24,6 +25,8 @@ class MicPower:
         kind is None, 'dynamic' or 'condenser'. Each row sets both controls.
         Use the same sample rate as the mixer. State commits after mixing.
         """
+        if mixer.rate != self._rate:
+            raise ValueError("Mixer and power sample rates differ")
         x = np.array(pressure_pa, dtype=np.float32, copy=True)
         if x.shape != (128, 128) or not np.isfinite(x).all():
             raise ValueError("Expected finite 128 by 128 pressures")
@@ -40,6 +43,13 @@ class MicPower:
         pending = self._state.copy()
         for ch, (kind, power, wait, level) in enumerate(self._state):
             events = changes.get(ch, {})
+            if not events and not wait:
+                enabled = kind == "dynamic" or (kind == "condenser" and power)
+                if enabled and level == self._fade:
+                    continue
+                if not enabled and level == 0:
+                    x[ch].fill(0)
+                    continue
             for i in range(128):
                 if i in events:
                     old = kind == "condenser" and power
@@ -52,7 +62,7 @@ class MicPower:
                 if wait:
                     wait -= 1
                 level = min(self._fade, level + 1) if active else max(0, level - 1)
-                x[ch, i] *= level / self._fade
+                x[ch, i] = float(x[ch, i]) * (level / self._fade)
             pending[ch] = kind, power, wait, level
         out = mixer.process(x, commands)
         self._state = pending

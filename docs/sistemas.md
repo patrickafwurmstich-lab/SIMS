@@ -125,3 +125,18 @@ Cada tupla contém canal (0–127), deslocamento (0–127), ganho inteiro (5–6
 Recompile a biblioteca para usar `source_ohms` em PressureMixer. O argumento opcional aceita um valor de 0 a 600 Ω ou 128 valores na ordem dos canais. Por exemplo, `PressureMixer(lib, 48000, 0.010, 40, source_ohms=300)`. A resistência permanece fixa durante a instância. A sensibilidade se refere à tensão em circuito aberto. O núcleo calcula a carga e o ruído térmico. A impedância aqui é puramente resistiva, sem variação com frequência.
 
 O PAD muda a carga da fonte. A compensação de 20 dB mantém o ganho nominal a 150 Ω. Para outras resistências pode restar uma pequena diferença. O ruído do circuito também é amplificado pelo ganho adicional. Ajuste a resistência conforme a fonte simulada.
+
+### Conexão e Phantom Power no processamento offline
+
+Crie uma instância de MicPower por mixer e mantenha ambas entre blocos. Para usar a simulação opcional, substitua a chamada direta do mixer por power.process. Todos os canais começam desconectados.
+
+```python
+from audio.mic_power import MicPower
+power = MicPower(48000, startup_ms=250, fade_ms=5)
+mono = power.process(mixer, planes, switches=[
+    (0, 0, "dynamic", False),
+    (1, 64, "condenser", True),
+])
+```
+
+Cada evento define canal, amostra no bloco, tipo e chave P48. Envie somente mudanças. Use None para desconexão. O dinâmico independe da chave. O condensador modelado aguarda a alimentação e reinicia a espera se ela for interrompida. A transição atua sobre o sinal antes do pré e preserva o ruído eletrônico. Os tempos são ilustrativos e configuráveis. O modelo não calcula tensão, corrente ou transientes elétricos reais.
