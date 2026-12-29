@@ -169,3 +169,13 @@ with PressureMixer(library, 48000, .01, 40, channels=8) as mixer:
 ```
 
 Use a mesma contagem para alimentação e mistura. Para mudar de tamanho, crie outra instância fora do processamento. A entrada é pressão em Pa. A leitura de WAV e o master estéreo ainda precisam de integração.
+
+### Prévia offline de uma a oito pistas WAV
+Na raiz do SIMS, com a ponte compilada, substitua o caminho da biblioteca pelo arquivo local e execute por exemplo
+
+```sh
+python -m audio.wav_mic sims_pressure.dll previa.wav voz.wav baixo.wav --gain 40 --pa-per-fs 1
+```
+
+Use arquivos separados WAV PCM mono de 16 ou 24 bits, todos na mesma taxa, 48000 Hz ou 96000 Hz com --rate 96000. Início comum, silêncio de entrada após o fim de cada pista e duração da mais longa. O motor mantém o ruído eletrônico. A calibração virtual padrão associa 1 de amplitude digital a 1 Pa e usa 10 mV/Pa. Não recupera o nível acústico da gravação. A linha de comando aplica ganho e PAD (--pad) comuns. Para ajustes por canal use blocks e os comandos do PressureMixer. O leitor não aplica Phantom automaticamente.
+A prévia é mono PCM24 com limitação digital na escrita e contagem de excessos da soma separada dos medidores ADC. O histórico MIC inclui o preenchimento do último bloco. Escolha um arquivo de saída novo. Sem reprodução ao vivo, reamostragem ou processamento de WAV estéreo.
