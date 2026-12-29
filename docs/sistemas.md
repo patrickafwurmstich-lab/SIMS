@@ -143,3 +143,6 @@ Cada evento define canal, amostra no bloco, tipo e chave P48. Envie somente muda
 
 ### Medição MIC por bloco
 Recompile a ponte C++ e consulte PressureMixer.meters() após processar um bloco. A leitura copia o último bloco aceito em ordem física dos 128 canais. Margens negativas indicam excesso na entrada ou no pré simulado. adc_peak_dbfs mede a demanda antes da quantização e pode passar de 0 dBFS. full_samples inclui o limite exato. clip indica somente excesso (over_samples > 0). A consulta não aplica saturação nem desenha a interface.
+
+### Histórico opcional de ganho MIC
+Use mixer.track_peaks() para começar do zero antes do próximo bloco. mixer.peak_history() devolve max_dbfs (−inf sem sinal), clip_latched e over_samples acumulados por canal, inclusive entre consultas. mixer.clear_peaks(0) limpa o primeiro canal e mixer.clear_peaks() limpa todos. mixer.track_peaks(False) descarta o histórico e desativa a coleta. O recurso começa desligado. Use na mesma thread do processamento offline.

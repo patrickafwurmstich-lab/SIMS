@@ -24,6 +24,7 @@ class PressureMixer:
         lib.sims_destroy.restype = None
         lib.sims_process.argtypes = [ct.c_void_p, f32, f32]
         lib.sims_process.restype = ct.c_int
+        self._reader = self._history = None
         self.rate = int(rate)
         self._lib = lib
         if np.all(loads == 150.):
@@ -67,6 +68,10 @@ class PressureMixer:
             ok = self._lib.sims_process(self._handle, src, out)
         if not ok:
             raise ValueError("Invalid pressure block")
+        if self._history is not None:
+            _, rows = self._read_levels()
+            np.maximum(self._history[:, 0], rows[:, 3], out=self._history[:, 0])
+            self._history[:, 1] += rows[:, 4]
         return out
 
     def __enter__(self):
@@ -79,18 +84,53 @@ class PressureMixer:
     def __exit__(self, *exc):
         self.close()
 
-    def meters(self):
-        """Snapshot of the last accepted block, in physical channel order."""
+    def _bind_reader(self):
         if not self._handle:
             raise RuntimeError("Closed mixer")
+        if self._reader is None:
+            read = self._lib.sims_meters
+            read.argtypes = [ct.c_void_p, np.ctypeslib.ndpointer(dtype=np.float64,
+                             shape=(128, 7), flags="C_CONTIGUOUS"), ct.c_uint]
+            read.restype = ct.c_ulonglong
+            self._reader = read
+
+    def _read_levels(self):
+        self._bind_reader()
         data = np.empty((128, 7), dtype=np.float64)
-        read = self._lib.sims_meters
-        read.argtypes = [ct.c_void_p, np.ctypeslib.ndpointer(dtype=np.float64,
-                         shape=(128, 7), flags="C_CONTIGUOUS"), ct.c_uint]
-        read.restype = ct.c_ulonglong
-        end = read(self._handle, data, data.size)
+        end = self._reader(self._handle, data, data.size)
         if not end:
             raise RuntimeError("No accepted block")
+        return end, data
+
+    def track_peaks(self, enabled=True):
+        """Start a fresh measurement interval or disable tracking."""
+        if not isinstance(enabled, bool):
+            raise TypeError("Expected boolean")
+        self._bind_reader()
+        self._history = np.zeros((128, 2)) if enabled else None
+
+    def clear_peaks(self, channel=None):
+        if not self._handle or self._history is None:
+            raise RuntimeError("Tracking inactive")
+        if channel is None:
+            self._history.fill(0)
+        elif (isinstance(channel, (int, np.integer)) and
+              not isinstance(channel, bool) and 0 <= channel < 128):
+            self._history[int(channel)] = 0
+        else:
+            raise ValueError("Invalid MIC channel")
+
+    def peak_history(self):
+        if not self._handle or self._history is None:
+            raise RuntimeError("Tracking inactive")
+        with np.errstate(divide="ignore"):
+            peak = 20 * np.log10(self._history[:, 0])
+        total = self._history[:, 1].astype(np.int64)
+        return dict(max_dbfs=peak, clip_latched=total > 0, over_samples=total)
+
+    def meters(self):
+        """Snapshot of the last accepted block, in physical channel order."""
+        end, data = self._read_levels()
         with np.errstate(divide="ignore"):
             peak = 20 * np.log10(data[:, 3])
         return dict(end_sample=end, input_peak_v=data[:, 0],
