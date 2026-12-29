@@ -48,3 +48,11 @@ class MovingMicrophone:
         samples = self.clock_samples + np.arange(x.shape[1], dtype=np.int64)
         seconds = samples / self._paths[0].fs
         return self.process(x, origin + seconds[:, None] * velocity)
+
+    def process_trajectory(self, emissions_pa, trajectory):
+        """Sample a trajectory at the scene clock, including within blocks."""
+        x = np.asarray(emissions_pa, dtype=np.float64)
+        if x.ndim != 2:
+            raise ValueError("Expected planar emissions")
+        indices = self.clock_samples + np.arange(x.shape[1], dtype=np.int64)
+        return self.process(x, trajectory.positions(indices / self._paths[0].fs))

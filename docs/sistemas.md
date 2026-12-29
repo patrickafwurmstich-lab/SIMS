@@ -88,3 +88,23 @@ A aplicação fornece blocos_da_cena e consome mono a cada iteração. Preserve 
 Para velocidade constante use `scene.process_linear(emissions, origin_m=(-2, 1, 0), velocity_m_s=(2, 0, 0))` em cada bloco. O primeiro vetor representa a posição no instante zero da cena. Mantenha a mesma origem entre blocos. O método calcula a posição pelo índice absoluto da amostra. Com uma fonte na origem, o microfone passa a um metro dela após um segundo. Nesse instante a velocidade radial é zero e o deslocamento Doppler se anula.
 
 A velocidade deve ser subsônica. Para curvas ou mudanças de velocidade, forneça uma trajetória contínua com `scene.process`. Trocar o vetor velocidade de process_linear de um bloco para o outro sem recalcular a origem pode produzir um salto de posição.
+
+### Curvas e paradas
+
+Use uma trajetória com tempos em segundos, posições em metros e velocidades em m/s. Cada vetor contém as três coordenadas XYZ. Neste exemplo, o receptor faz uma curva, para de 0,8 a 1,2 s e retorna.
+
+```python
+from audio.trajectory import Trajectory
+from audio.scene import MovingMicrophone
+
+scene = MovingMicrophone(48000, [[-2, 0, 0], [2, 0, 0]])
+path = Trajectory(
+    [0, .4, .8, 1.2, 1.6, 2],
+    [[-1,1,0], [0,1.5,0], [1,1,0], [1,1,0], [0,1.5,0], [-1,1,0]],
+    [[0,0,0], [2,0,0], [0,0,0], [0,0,0], [-2,0,0], [0,0,0]],
+)
+# Para cada bloco de emissões com duas linhas, na ordem das fontes
+# planes[0] = scene.process_trajectory(emissions, path)
+```
+
+A interpolação cúbica de Hermite mantém posição e velocidade contínuas. A aceleração pode mudar nos pontos de controle. Para pausar, repita a posição com velocidades nulas nas duas extremidades. A última velocidade deve ser zero e a posição final se mantém após o último instante. A verificação conservadora de velocidade pode rejeitar curvas próximas da velocidade do som. Garanta distância válida das fontes também entre os pontos de controle.
