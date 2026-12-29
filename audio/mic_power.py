@@ -7,6 +7,9 @@ import math
 import numpy as np
 
 
+_STEPS = np.arange(1, 129, dtype=np.float64)
+
+
 class MicPower:
     def __init__(self, rate, *, startup_ms=250., fade_ms=5.):
         if rate not in (48000, 96000):
@@ -58,19 +61,37 @@ class MicPower:
                 np.multiply(x[ch], curve, out=x[ch])
                 continue
             curve = np.empty(128, dtype=np.float64)
-            for i in range(128):
-                if i in events:
+            # Split at switches and at the exact end of the startup wait.
+            start = 0
+            for end in sorted(events) + [128]:
+                while start < end:
+                    n = min(wait, end - start) if wait else end - start
+                    active = kind == "dynamic" or (kind == "condenser" and power and not wait)
+                    limit = self._fade if active else 0
+                    segment = curve[start:start+n]
+                    if level == limit:
+                        segment.fill(float(active))
+                    elif self._fade > 2**52:
+                        for j in range(n):
+                            level = min(limit, level + 1) if active else max(0, level - 1)
+                            segment[j] = level / self._fade
+                    elif active:
+                        np.minimum(level + _STEPS[:n], limit, out=segment)
+                        segment /= self._fade
+                        level = min(limit, level + n)
+                    else:
+                        np.maximum(level - _STEPS[:n], 0, out=segment)
+                        segment /= self._fade
+                        level = max(0, level - n)
+                    wait = max(0, wait - n)
+                    start += n
+                if end < 128:
                     old = kind == "condenser" and power
-                    kind, power = events[i]
+                    kind, power = events[end]
                     if kind != "condenser" or not power:
                         wait = 0
                     elif not old:
                         wait = self._delay
-                active = kind == "dynamic" or (kind == "condenser" and power and not wait)
-                if wait:
-                    wait -= 1
-                level = min(self._fade, level + 1) if active else max(0, level - 1)
-                curve[i] = level / self._fade
             pending[ch] = kind, power, wait, level
             envelopes[key] = curve, pending[ch]
             np.multiply(x[ch], curve, out=x[ch])

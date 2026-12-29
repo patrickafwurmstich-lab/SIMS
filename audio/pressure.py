@@ -12,6 +12,11 @@ class MicCommands:
     def __init__(self, commands):
         rows = []
         for channel, offset, gain, pad in commands:
+            if type(channel) is type(offset) is type(gain) is int and type(pad) is bool:
+                if not (0 <= channel < 128 and 0 <= offset < 128 and 5 <= gain <= 60):
+                    raise ValueError("MIC command outside range")
+                rows.append((channel, offset, gain, pad))
+                continue
             if any(isinstance(v, bool) or not isinstance(v, (int, np.integer))
                    for v in (channel, offset, gain)) or not isinstance(pad, (bool, np.bool_)):
                 raise TypeError("Expected integer channel, offset, gain and boolean PAD")
@@ -20,7 +25,7 @@ class MicCommands:
             rows.append((int(channel), int(offset), int(gain), int(pad)))
         if rows:
             rows.sort()
-            if any(a[:2] == b[:2] for a, b in zip(rows, rows[1:])):
+            if any(a[0] == b[0] and a[1] == b[1] for a, b in zip(rows, rows[1:])):
                 raise ValueError("Duplicate channel and offset")
         raw = np.asarray(rows, dtype=np.intc).tobytes()
         self._data = np.frombuffer(raw, dtype=np.intc).reshape(-1, 4)
