@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from contextlib import closing
 import wave
+from threading import Lock
+from .mic_power import MicPower
 import numpy as np
 from .pressure import PressureMixer
 from .wav_mic import blocks, _new_output
@@ -13,6 +15,39 @@ class Strip:
     pan: float = 0
     mute: bool = False
     solo: bool = False
+    gain: int = 40
+    pad: bool = False
+    condenser: bool = False
+    phantom: bool = False
+    source_db: float = 0
+
+
+class Meters:
+    """One peak window shared by playback and the GUI, with sticky overloads."""
+    def __init__(self, count):
+        self.lock = Lock()
+        self.peaks = np.full(count + 2, -np.inf)
+        self.clip = np.zeros(count + 2, dtype=bool)
+
+    def push(self, adc, output):
+        with np.errstate(divide="ignore"):
+            lr = 20 * np.log10(np.max(np.abs(output), axis=0))
+        with self.lock:
+            np.maximum(self.peaks[:-2], adc["adc_peak_dbfs"], out=self.peaks[:-2])
+            np.maximum(self.peaks[-2:], lr, out=self.peaks[-2:])
+            self.clip[:-2] |= adc["clip"]
+            self.clip[-2:] |= lr > 0
+
+    def read(self):
+        with self.lock:
+            result = self.peaks.copy(), self.clip.copy()
+            self.peaks.fill(-np.inf)
+            return result
+
+    def reset(self):
+        with self.lock:
+            self.clip.fill(False)
+            self.peaks.fill(-np.inf)
 
 
 class Master:
@@ -43,20 +78,55 @@ class Master:
         return out
 
 
-def stream(library, paths, controls, rate=48000):
+def stream(library, paths, controls, rate=48000, meters=None):
     master = Master()
     with PressureMixer(library, rate, .01, 40, channels=len(paths)) as mic, \
             closing(blocks(paths, rate)) as tracks:
+        power = MicPower(rate, channels=len(paths))
+        previous = None
+        source_levels = [None] * len(paths)
         for x, n in tracks:
             strips, level = controls()
-            mic.process(x)
-            yield master.mix(mic.planes(), strips, level)[:n]
+            if len(strips) != len(paths):
+                raise ValueError("Expected one strip per track")
+            settings = [(s.gain, s.pad, "condenser" if s.condenser else "dynamic",
+                         s.phantom) for s in strips]
+            commands, switches = [], []
+            for c, (gain, pad, kind, phantom) in enumerate(settings):
+                before = previous[c] if previous is not None else (40, False)
+                if before[:2] != (gain, pad):
+                    commands.append((c, 0, gain, pad))
+                if previous is not None and before[2:] != (kind, phantom):
+                    switches.append((c, 0, kind, phantom))
+            if previous is None:
+                power.prepare(s[2:] for s in settings)
+                if commands:
+                    silence = np.zeros_like(x)
+                    for i in range((rate * 3 // 1000 + 127) // 128):
+                        mic.process(silence, commands if i == 0 else ())
+                    commands.clear()
+            for c, s in enumerate(strips):
+                if not -24 <= s.source_db <= 24:
+                    raise ValueError("Virtual source outside range")
+                target = 10 ** (s.source_db / 20)
+                last = source_levels[c]
+                if last is not None and last != target:
+                    x[c] *= np.linspace(last, target, 129)[1:]
+                elif target != 1:
+                    x[c] *= target
+                source_levels[c] = target
+            power.process(mic, x, commands, switches=switches)
+            previous = settings
+            output = master.mix(mic.planes(), strips, level)[:n]
+            if meters is not None:
+                meters.push(mic.meters(), output)
+            yield output
 
 
-def export(library, paths, controls, output, rate=48000):
+def export(library, paths, controls, output, rate=48000, meters=None):
     overs = 0
     with _new_output(output) as dest, wave.open(dest, 'wb') as writer, \
-            closing(stream(library, paths, controls, rate)) as source:
+            closing(stream(library, paths, controls, rate, meters)) as source:
         writer.setparams((2, 3, rate, 0, 'NONE', ''))
         for y in source:
             overs += int(np.count_nonzero(np.abs(y) > 1))
@@ -65,13 +135,13 @@ def export(library, paths, controls, output, rate=48000):
     return overs
 
 
-def play(library, paths, controls, stop, rate=48000, device_factory=None):
+def play(library, paths, controls, stop, rate=48000, device_factory=None, meters=None):
     if device_factory is None:
         from sounddevice import OutputStream
         device_factory = OutputStream
     underruns = overs = 0
     with device_factory(samplerate=rate, channels=2, dtype='float32', latency='low') as device, \
-            closing(stream(library, paths, controls, rate)) as source:
+            closing(stream(library, paths, controls, rate, meters)) as source:
         for y in source:
             if stop.is_set():
                 device.abort()

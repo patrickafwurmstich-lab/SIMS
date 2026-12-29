@@ -1,7 +1,7 @@
 """Offline microphone connection and P48 envelope before PressureMixer.
 
 This is a configurable signal model, without electrical transients or DC.
-All channels start disconnected with phantom off. The preamp noise remains.
+By default channels start disconnected with phantom off. The preamp noise remains.
 """
 import math
 import numpy as np
@@ -26,6 +26,18 @@ class MicPower:
         self._delay = round(rate * startup_ms / 1000)
         self._fade = max(1, round(rate * fade_ms / 1000))
         self._state = [(None, False, 0, 0)] * channels
+
+    def prepare(self, sources):
+        """Set settled source states before starting a new offline transport."""
+        states = []
+        for kind, power in sources:
+            if kind not in ("dynamic", "condenser") or type(power) is not bool:
+                raise ValueError("Invalid initial microphone")
+            level = self._fade if kind == "dynamic" or power else 0
+            states.append((kind, power, 0, level))
+        if len(states) != len(self._state):
+            raise ValueError("Expected one microphone per channel")
+        self._state = states
 
     def process(self, mixer, pressure_pa, commands=(), *, switches=()):
         """Switch rows: (channel, offset, kind, phantom_enabled).

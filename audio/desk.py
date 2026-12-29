@@ -5,7 +5,7 @@ from tkinter import filedialog, ttk
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
-from .mix8 import Strip, play, export
+from .mix8 import Meters, Strip, play, export
 
 
 def main(library):
@@ -13,6 +13,32 @@ def main(library):
     root.title("SIMS Mix 8 • bancada estéreo")
     paths = []
     controls = []
+    displays = []
+    meters = [None]
+
+    def clear():
+        if meters[0] is not None:
+            meters[0].reset()
+        for bar, text in displays:
+            bar["value"] = 0
+            text.configure(text="—", foreground="#455264")
+
+    def refresh():
+        if meters[0] is not None:
+            values, clips = meters[0].read()
+            for i, (peak, clip) in enumerate(zip(values, clips)):
+                bar, text = displays[i if i < len(paths) else i - len(paths) + 8]
+                bar["value"] = min(60, max(0, 60 + peak))
+                value = f"{peak:.1f}" if peak > -100 else "—"
+                text.configure(text=("CLIP " if clip else "") + value,
+                               foreground="#bd2128" if clip else "#455264")
+
+    def meter(frame):
+        bar = ttk.Progressbar(frame, maximum=60, length=88)
+        bar.pack()
+        text = ttk.Label(frame, text="—", anchor="center", width=13)
+        text.pack()
+        displays.append((bar, text))
     status = tk.StringVar(value="Abra de 1 a 8 pistas WAV mono de 48 kHz.")
     stop = Event()
     results = SimpleQueue()
@@ -20,8 +46,8 @@ def main(library):
     snapshot = [None]
 
     def update(*_):
-        snapshot[0] = (tuple(Strip(db.get(), pan.get(), mute.get(), solo.get())
-                             for db, pan, mute, solo in controls[:len(paths)]), master.get())
+        snapshot[0] = (tuple(Strip(*(v.get() for v in row))
+                             for row in controls[:len(paths)]), master.get())
 
     def load():
         files = filedialog.askopenfilenames(filetypes=[("WAV", "*.wav")])
@@ -30,14 +56,16 @@ def main(library):
         if len(files) > 8:
             status.set("Selecione no máximo 8 pistas.")
             return
+        meters[0] = None
+        clear()
         paths[:] = files
         for i, (frame, label) in enumerate(strips):
             label.configure(text=Path(files[i]).stem if i < len(files) else "—")
             for child in frame.winfo_children():
-                if child is not label:
+                if isinstance(child, (tk.Scale, ttk.Checkbutton)):
                     child.configure(state="normal" if i < len(files) else "disabled")
-            for v in controls[i]:
-                v.set(0)
+            for v, value in zip(controls[i], (0,0,False,False,40,False,False,False,0)):
+                v.set(value)
         master.set(-12)
         update()
         status.set(f"{len(files)} pistas • 48 kHz • saída estéreo")
@@ -53,6 +81,8 @@ def main(library):
             status.set("Escolha um nome novo para preservar o arquivo existente.")
             return
         stop.clear()
+        meters[0] = Meters(len(paths))
+        clear()
         for button in actions:
             button.configure(state="disabled")
         halt.configure(state="disabled" if save else "normal")
@@ -62,10 +92,10 @@ def main(library):
         def work():
             try:
                 if save:
-                    over = export(library, paths, lambda: fixed, output)
+                    over = export(library, paths, lambda: fixed, output, meters=meters[0])
                     msg = f"Exportado • {over} amostras acima do limite"
                 else:
-                    over, gaps = play(library, paths, lambda: snapshot[0], stop)
+                    over, gaps = play(library, paths, lambda: snapshot[0], stop, meters=meters[0])
                     msg = f"Parado • {over} amostras acima do limite • {gaps} falhas de alimentação da saída"
             except Exception as error:
                 msg = str(error)
@@ -74,6 +104,7 @@ def main(library):
         root.after(80, finish)
 
     def finish():
+        refresh()
         if results.empty():
             root.after(80, finish)
             return
@@ -89,25 +120,45 @@ def main(library):
     halt = ttk.Button(bar, text="Parar", command=stop.set, state="disabled")
     for button in [*actions, halt]:
         button.pack(side="left", padx=3)
+    ttk.Button(bar,text="Limpar CLIP",command=clear).pack(side="left")
+    ttk.Label(bar,text="  Picos em dBFS • 48 V simulado").pack(side="left")
     strips = []
     for i in range(9):
         f = ttk.LabelFrame(root, text=f"MIC {i+1:02}" if i<8 else "Master LR", padding=4)
         f.grid(row=1, column=i, padx=2, sticky="ns")
         label = ttk.Label(f, text="—" if i<8 else "Estéreo", width=12, anchor="center")
         label.pack()
+        if i < 8:
+            source = tk.DoubleVar(value=0)
+            tk.Scale(f, variable=source, from_=-24, to=24, orient="horizontal",
+                     length=90, label="Fonte dB").pack()
+            gain = tk.IntVar(value=40)
+            pad, condenser, phantom = (tk.BooleanVar() for _ in range(3))
+            tk.Scale(f, variable=gain, from_=5, to=60, orient="horizontal",
+                     length=90, label="Ganho dB").pack()
+            for title, var in (("PAD −20", pad), ("Condens.", condenser), ("48 V", phantom)):
+                ttk.Checkbutton(f, text=title, variable=var).pack(anchor="w")
+            meter(f)
+        else:
+            for side in ("L", "R"):
+                ttk.Label(f,text=side).pack()
+                meter(f)
         db = tk.DoubleVar(value=0) if i<8 else master
-        tk.Scale(f, variable=db, from_=12, to=-90, length=190, resolution=.5, label="dB").pack()
+        tk.Scale(f, variable=db, from_=12, to=-90, length=120, resolution=.5, label="dB").pack()
         db.trace_add("write", update)
         if i==8:
             break
         pan, mute, solo = tk.DoubleVar(), tk.BooleanVar(), tk.BooleanVar()
-        controls.append((db,pan,mute,solo))
+        controls.append((db,pan,mute,solo,gain,pad,condenser,phantom,source))
         tk.Scale(f, variable=pan, from_=-1, to=1, resolution=.01, orient="horizontal", length=90, label="L   PAN   R").pack()
         ttk.Checkbutton(f,text="Mute",variable=mute).pack()
         ttk.Checkbutton(f,text="Solo",variable=solo).pack()
-        for v in (pan,mute,solo):
+        for v in controls[-1][1:]:
             v.trace_add("write",update)
         strips.append((f,label))
+        for child in f.winfo_children():
+            if isinstance(child, (tk.Scale, ttk.Checkbutton)):
+                child.configure(state="disabled")
     ttk.Label(root,textvariable=status,padding=8,wraplength=850).grid(row=2,columnspan=9,sticky="w")
     root.protocol("WM_DELETE_WINDOW",lambda: (stop.set(),root.destroy()))
     root.mainloop()
