@@ -97,3 +97,36 @@ extern "C" int sims_planes(audio::PressureMixer* p, float* dest, unsigned count)
     }
     return 1;
 }
+
+// In-place after EQ. State and parameter layouts live in dynamics.py.
+// State: open, hold samples, gate loss, peak, comp loss, makeup, max losses.
+extern "C" void sims_dynamics(float* x, unsigned frames, unsigned rate,
+                              const double* p, double* s) noexcept {
+    if (!x || !p || !s || frames>128 || !rate) return;
+    auto step=[rate](double ms){return -std::expm1(-1000.0/(rate*ms));};
+    auto linear=[](double db){return std::pow(10.0,db/20.0);};
+    double threshold=linear(p[1]), low=linear(p[1]-3);
+    double ga=step(p[2]), gr=step(p[4]), ca=step(p[9]), cr=step(p[10]);
+    double hold=std::round(rate*p[3]/1000), decay=1-step(10);
+    double slope=1-1/p[8], makeup=p[6]?p[11]:0;
+    s[6]=s[7]=0;
+    for(unsigned i=0;i<frames;++i){
+        double a=std::abs(double(x[i]));
+        if(!p[0]){s[0]=s[1]=0;}
+        else if(a>=threshold){s[0]=1;s[1]=hold;}
+        else if(a>=low && s[0])s[1]=hold;
+        else if(s[1]>0)--s[1];
+        else s[0]=0;
+        double loss=(p[0] && !s[0])?p[5]:0;
+        s[2]+=(loss-s[2])*(loss>s[2]?gr:ga);
+        if(!p[0])s[2]*=double(frames-i-1)/(frames-i);
+        s[3]=p[6]?std::max(a*linear(-s[2]),s[3]*decay):0;
+        double target=s[3]>0?std::max(0.,20*std::log10(s[3])-p[7])*slope:0;
+        if(p[6])s[4]+=(target-s[4])*(target>s[4]?ca:cr);
+        else s[4]*=double(frames-i-1)/(frames-i);
+        s[5]+=(makeup-s[5])/(frames-i);
+        s[6]=std::max(s[6],s[2]);
+        s[7]=std::max(s[7],s[4]);
+        x[i]=float(x[i]*linear(s[5]-s[2]-s[4]));
+    }
+}

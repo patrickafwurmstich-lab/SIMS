@@ -5,6 +5,7 @@ from tkinter import filedialog, ttk
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
+from .dynamics import Dynamics, LIMITS
 from .tone import Tone
 from .mix8 import Meters, Strip, play, export
 
@@ -16,6 +17,52 @@ def main(library):
     controls = []
     tones = [Tone() for _ in range(8)]
     panels = {}
+    settings = [Dynamics() for _ in range(8)]
+    loss_labels = []
+
+    def dynamics(channel):
+        key = ("dyn", channel)
+        if key in panels:
+            panels[key].lift()
+            return
+        panel = panels[key] = tk.Toplevel(root)
+        panel.title(f"MIC {channel+1:02} • Dinâmica")
+        def close():
+            panels.pop(key)
+            panel.destroy()
+        panel.protocol("WM_DELETE_WINDOW", close)
+        names = ("Gate", "Limiar (dBFS)", "Abertura (ms)", "Espera (ms)",
+                 "Fechamento (ms)", "Atenuação (dB)", "Compressor", "Limiar (dBFS)",
+                 "Razão (x:1)", "Ataque (ms)", "Liberação (ms)", "Compensação (dB)")
+        controls_dyn = []
+        for i, field in enumerate(Dynamics.__dataclass_fields__):
+            value = getattr(settings[channel], field)
+            if LIMITS[i] is None:
+                var = tk.BooleanVar(value=value)
+                widget = ttk.Checkbutton(panel, text=names[i], variable=var)
+            else:
+                lo, hi = LIMITS[i]
+                var = tk.DoubleVar(value=value)
+                widget = tk.Scale(panel, variable=var, label=names[i], from_=lo,
+                                  to=hi, resolution=1 if hi >= 500 else .1,
+                                  orient="horizontal", length=245)
+            widget.grid(row=i%6, column=i//6, padx=10, pady=2)
+            controls_dyn.append(var)
+
+        def apply(*_):
+            settings[channel] = Dynamics(*(v.get() for v in controls_dyn))
+            update()
+        for var in controls_dyn:
+            var.trace_add("write", apply)
+
+        def reset():
+            settings[channel] = Dynamics()
+            update()
+            close()
+            dynamics(channel)
+        ttk.Button(panel, text="Restaurar dinâmica", command=reset).grid(
+            row=6, columnspan=2, pady=8)
+
 
     def edit(channel):
         if channel in panels:
@@ -67,12 +114,16 @@ def main(library):
     def clear():
         if meters[0] is not None:
             meters[0].reset()
+        for label in loss_labels:
+            label.configure(text="G 0   C 0")
         for bar, text in displays:
             bar["value"] = 0
             text.configure(text="—", foreground="#455264")
 
     def refresh():
         if meters[0] is not None:
+            for label, (gate, comp) in zip(loss_labels, meters[0].reductions()):
+                label.configure(text=f"G {gate:.0f}   C {comp:.0f}")
             values, clips = meters[0].read()
             for i, (peak, clip) in enumerate(zip(values, clips)):
                 bar, text = displays[i if i < len(paths) else i - len(paths) + 8]
@@ -94,7 +145,7 @@ def main(library):
     snapshot = [None]
 
     def update(*_):
-        snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i])
+        snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i], dynamics=settings[i])
                              for i,row in enumerate(controls[:len(paths)])), master.get())
 
     def load():
@@ -109,6 +160,7 @@ def main(library):
         for panel in panels.values():
             panel.destroy()
         panels.clear()
+        settings[:] = [Dynamics() for _ in range(8)]
         tones[:] = [Tone() for _ in range(8)]
         paths[:] = files
         for i, (frame, label) in enumerate(strips):
@@ -173,7 +225,7 @@ def main(library):
     for button in [*actions, halt]:
         button.pack(side="left", padx=3)
     ttk.Button(bar,text="Limpar CLIP",command=clear).pack(side="left")
-    ttk.Label(bar,text="  Picos em dBFS • 48 V simulado").pack(side="left")
+    ttk.Label(bar,text="  Picos dBFS • Redução G / C em dB • 48 V simulado").pack(side="left")
     strips = []
     for i in range(9):
         f = ttk.LabelFrame(root, text=f"MIC {i+1:02}" if i<8 else "Master LR", padding=4)
@@ -196,7 +248,7 @@ def main(library):
                 ttk.Label(f,text=side).pack()
                 meter(f)
         db = tk.DoubleVar(value=0) if i<8 else master
-        tk.Scale(f, variable=db, from_=12, to=-90, length=120, resolution=.5, label="dB").pack()
+        tk.Scale(f, variable=db, from_=12, to=-90, length=100, resolution=.5, label="dB").pack()
         db.trace_add("write", update)
         if i==8:
             break
@@ -208,6 +260,10 @@ def main(library):
         for v in controls[-1][1:]:
             v.trace_add("write",update)
         ttk.Button(f,text="Ø / HPF / EQ",command=lambda c=i: edit(c)).pack()
+        ttk.Button(f,text="Gate / Comp",command=lambda c=i: dynamics(c)).pack()
+        loss = ttk.Label(f,text="G 0   C 0",anchor="center",width=13)
+        loss.pack()
+        loss_labels.append(loss)
         strips.append((f,label))
         for child in f.winfo_children():
             if isinstance(child, (tk.Scale, ttk.Checkbutton, ttk.Button)):

@@ -5,6 +5,7 @@ import wave
 from threading import Lock
 from .mic_power import MicPower
 import numpy as np
+from .dynamics import Dynamics, Processor
 from .tone import Tone, ChannelTone
 from .pressure import PressureMixer
 from .wav_mic import blocks, _new_output
@@ -22,21 +23,25 @@ class Strip:
     phantom: bool = False
     source_db: float = 0
     tone: Tone = Tone()
+    dynamics: Dynamics = Dynamics()
 
 
 class Meters:
     """One peak window shared by playback and the GUI, with sticky overloads."""
     def __init__(self, count):
         self.lock = Lock()
+        self.loss = np.zeros((count, 2))
         self.peaks = np.full(count + 2, -np.inf)
         self.clip = np.zeros(count + 2, dtype=bool)
 
-    def push(self, adc, output):
+    def push(self, adc, output, reductions=None):
         with np.errstate(divide="ignore"):
             lr = 20 * np.log10(np.max(np.abs(output), axis=0))
         with self.lock:
             np.maximum(self.peaks[:-2], adc["adc_peak_dbfs"], out=self.peaks[:-2])
             np.maximum(self.peaks[-2:], lr, out=self.peaks[-2:])
+            if reductions is not None:
+                np.maximum(self.loss, reductions, out=self.loss)
             self.clip[:-2] |= adc["clip"]
             self.clip[-2:] |= lr > 0
 
@@ -46,8 +51,15 @@ class Meters:
             self.peaks.fill(-np.inf)
             return result
 
+    def reductions(self):
+        with self.lock:
+            result = self.loss.copy()
+            self.loss.fill(0)
+            return result
+
     def reset(self):
         with self.lock:
+            self.loss.fill(0)
             self.clip.fill(False)
             self.peaks.fill(-np.inf)
 
@@ -86,6 +98,7 @@ def stream(library, paths, controls, rate=48000, meters=None):
     with PressureMixer(library, rate, .01, 40, channels=len(paths)) as mic, \
             closing(blocks(paths, rate)) as tracks:
         power = MicPower(rate, channels=len(paths))
+        processors = [Processor(mic._lib, rate) for _ in paths]
         previous = None
         source_levels = [None] * len(paths)
         for x, n in tracks:
@@ -123,9 +136,11 @@ def stream(library, paths, controls, rate=48000, meters=None):
             planes = mic.planes()
             for c, strip in enumerate(strips):
                 planes[c] = filters[c].apply(planes[c], strip.tone)
+            reductions = [processors[c].apply(planes[c, :n], s.dynamics)
+                          for c, s in enumerate(strips)]
             output = master.mix(planes, strips, level)[:n]
             if meters is not None:
-                meters.push(mic.meters(), output)
+                meters.push(mic.meters(), output, reductions)
             yield output
 
 

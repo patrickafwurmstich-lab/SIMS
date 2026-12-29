@@ -201,3 +201,8 @@ Os picos MIC mostram a demanda antes da quantização do ADC, mesmo em Mute. L e
 Abra Ø / HPF / EQ no canal carregado. A inversão troca o sinal da forma de onda. O passa-altas Butterworth de segunda ordem tem corte de 20 a 500 Hz, com queda de 12 dB/oitava. EQ ativo habilita quatro bandas de pico independentes (20 Hz a 20 kHz, ±15 dB, Q de 0,3 a 10). Os três controles começam desligados. Restaurar canal EQ reinicia apenas esses controles.
 
 A ordem é ADC, polaridade e filtros, fader e PAN, Master. Os picos MIC são anteriores aos filtros. Confira excessos após reforços no LR. Mudanças de coeficientes usam transição de 128 amostras com um bloco de histórico, que pode ser curto para graves com Q alto. A janela usa 48 kHz. A reprodução física ainda precisa de validação.
+
+### Gate e compressor
+Recompile a ponte C++ antes de usar a dinâmica. Em Gate / Comp, cada canal tem dois processadores independentes, desligados por padrão. O Gate recebe o sinal após o EQ. Quando o pico chega ao limiar ele abre. Para fechar, precisa permanecer abaixo do limiar menos 3 dB pelo tempo de espera. Atenuação define a redução máxima. O compressor recebe o sinal após o Gate, com detecção de pico, decaimento de 10 ms e transição rígida no limiar. Razão 4 significa que um aumento de 4 dB acima do limiar resulta em 1 dB na saída estabilizada. Os tempos de suavização são constantes exponenciais em dB (63% da mudança). A compensação vem depois da redução.
+
+G e C mostram a maior redução em dB desde a última leitura, antes da compensação. Os picos MIC continuam antes dos filtros e da dinâmica. O Master mostra o resultado final. A janela de cada canal permite restaurar apenas a dinâmica. Mudanças feitas durante a reprodução não são gravadas como automação.
