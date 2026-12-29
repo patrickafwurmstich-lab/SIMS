@@ -2,18 +2,22 @@
 #include "pressure_mixer.hpp"
 
 extern "C" {
-audio::PressureMixer* sims_create(unsigned rate, int gain, int pad,
-                                  const double* sensitivity) noexcept {
+audio::PressureMixer* sims_create_loaded(unsigned rate, int gain, int pad,
+                                  const double* sensitivity, const double* ohms) noexcept {
     if(!sensitivity) return nullptr;
     try {
         audio::MicMixer::Configs cfg{};
         audio::PressureMixer::Sensitivities s{};
         for(unsigned c=0;c<128;++c){
-            cfg[c]={c,2046,150};
+            cfg[c]={c,2046,ohms ? ohms[c] : 150.0};
             s[c]=sensitivity[c];
         }
         return new audio::PressureMixer(rate,{gain,pad!=0},cfg,s);
     } catch(...) { return nullptr; }
+}
+audio::PressureMixer* sims_create(unsigned rate, int gain, int pad,
+                                  const double* sensitivity) noexcept {
+    return sims_create_loaded(rate,gain,pad,sensitivity,nullptr);
 }
 void sims_destroy(audio::PressureMixer* p) noexcept { delete p; }
 

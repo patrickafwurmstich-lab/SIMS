@@ -61,7 +61,7 @@ with PressureMixer("build/libsims_pressure.so", 48000, 0.010, 40) as mixer:
 mono = np.concatenate(blocks)
 ```
 
-Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Fixa 150 ohms e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use comandos no bloco. A saída mono pode ultrapassar a escala nominal.
+Em outros sistemas use o caminho da biblioteca produzida pelo compilador. A matriz é organizada por canal e depois por amostra. Uma instância por fluxo e por thread, sem uso ou fechamento concorrente. O Python permite uma sensibilidade comum ou 128 valores. Usa 150 ohms por padrão e semente 2046, com IDs de 0 a 127. Ganho e PAD iniciais são comuns. Para automação por canal use comandos no bloco. A saída mono pode ultrapassar a escala nominal.
 
 ## Microfone móvel e fontes simultâneas
 
@@ -119,3 +119,9 @@ mono = mixer.process(planes, commands=[(0, 64, 60, True)])
 ```
 
 Cada tupla contém canal (0–127), deslocamento (0–127), ganho inteiro (5–60 dB) e PAD booleano. A interface Python ordena os eventos e rejeita duplicatas no mesmo canal e amostra. O ajuste persiste entre blocos. A rampa dura 3 ms e admite novo comando antes de terminar. A compensação preserva o ganho nominal do sinal e pode elevar o ruído. Em caso de lote inválido, corrija e reenvie as mesmas pressões ao mixer sem avançar a cena novamente.
+
+### Resistência da fonte
+
+Recompile a biblioteca para usar `source_ohms` em PressureMixer. O argumento opcional aceita um valor de 0 a 600 Ω ou 128 valores na ordem dos canais. Por exemplo, `PressureMixer(lib, 48000, 0.010, 40, source_ohms=300)`. A resistência permanece fixa durante a instância. A sensibilidade se refere à tensão em circuito aberto. O núcleo calcula a carga e o ruído térmico. A impedância aqui é puramente resistiva, sem variação com frequência.
+
+O PAD muda a carga da fonte. A compensação de 20 dB mantém o ganho nominal a 150 Ω. Para outras resistências pode restar uma pequena diferença. O ruído do circuito também é amplificado pelo ganho adicional. Ajuste a resistência conforme a fonte simulada.

@@ -6,12 +6,15 @@ import numpy as np
 
 
 class PressureMixer:
-    def __init__(self, library, rate, volts_per_pa, gain_db, pad=False):
+    def __init__(self, library, rate, volts_per_pa, gain_db, pad=False, *, source_ohms=150.):
         if rate not in (48000, 96000) or not isinstance(gain_db, int) or not 5 <= gain_db <= 60:
             raise ValueError("Invalid sample rate or gain")
         if not isinstance(pad, bool):
             raise TypeError("Expected a boolean PAD")
         scale = np.array(np.broadcast_to(volts_per_pa, (128,)), dtype=np.float64, copy=True)
+        loads = np.array(np.broadcast_to(source_ohms, (128,)), dtype=np.float64, copy=True)
+        if not np.all(np.isfinite(loads) & (loads >= 0) & (loads <= 600)):
+            raise ValueError("Source resistance must be within 0 to 600 ohms")
         lib = ct.CDLL(str(Path(library).resolve()))
         f32 = np.ctypeslib.ndpointer(dtype=np.float32, flags=("C_CONTIGUOUS", "ALIGNED"))
         lib.sims_create.argtypes = [ct.c_uint, ct.c_int, ct.c_int,
@@ -22,7 +25,13 @@ class PressureMixer:
         lib.sims_process.argtypes = [ct.c_void_p, f32, f32]
         lib.sims_process.restype = ct.c_int
         self._lib = lib
-        self._handle = lib.sims_create(int(rate), gain_db, pad, scale)
+        if np.all(loads == 150.):
+            self._handle = lib.sims_create(int(rate), gain_db, pad, scale)
+        else:
+            create = lib.sims_create_loaded
+            create.argtypes = lib.sims_create.argtypes + [lib.sims_create.argtypes[-1]]
+            create.restype = ct.c_void_p
+            self._handle = create(int(rate), gain_db, pad, scale, loads)
         if not self._handle:
             raise ValueError("Cannot initialize mixer. Check sensitivity in V/Pa")
         self._release = weakref.finalize(self, lib.sims_destroy, self._handle)
