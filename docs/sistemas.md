@@ -216,3 +216,13 @@ As pistas continuam na mesma posição. Os medidores acumulam os excessos das du
 Com a reprodução parada, escolha **Salvar sessão** e dê um nome novo ao arquivo `.sims8`. Ele guarda a ordem das pistas, as mixagens A e B, os dois ajustes de Master e a seleção ativa. **Abrir sessão** mostra a lista de pistas antes de substituir a prática atual. A reprodução recomeça do início, com medidores e histórico dos processadores reiniciados.
 
 O arquivo de sessão referencia os WAV originais. Para levar a prática a outro computador, mantenha a sessão e as pistas na mesma pasta e copie a pasta toda. Se faltar uma pista, restaure o arquivo no caminho indicado e abra a sessão novamente. A janela aceita WAV mono PCM de 16 ou 24 bits a 48 kHz. Para gerar o áudio estéreo da mix selecionada, use **Exportar LR**.
+
+### Retornos de palco na Mix 8
+
+Abra **Envios AUX** e ajuste quanto de cada pista vai para cada um dos dois retornos mono. Todos os envios começam desligados em −90 dB. Suba aos poucos. Em **Escutar**, selecione AUX 1 ou AUX 2 para ouvir o retorno nos dois lados do fone. Selecione LR para voltar à mix principal. A troca de escuta usa uma transição de 128 amostras. Os medidores AUX mostram os picos de cada retorno e mantêm CLIP até a limpeza ou o início de outra execução.
+
+O sinal sai após o EQ, Gate e compressor, antes do fader do canal. Ganho MIC e PAD afetam LR e retornos. Mute corta o canal nos três. PAN, Solo, fader e Master LR só afetam a mix principal. Para praticar, envie uma voz ao AUX 1 e um instrumento ao AUX 2. Abaixe o fader da voz e alterne a escuta entre LR e AUX 1.
+
+**Exportar AUX 1/2** grava um WAV PCM24 com AUX 1 à esquerda e AUX 2 à direita. **Exportar LR** mantém a mix principal, independentemente da escuta. A reprodução utiliza uma saída estéreo por vez. Não há roteamento simultâneo para várias saídas físicas.
+
+Os envios fazem parte de cada mix A/B. A seleção de escuta volta a LR ao abrir pistas ou sessão. Sessões antigas abrem com os envios desligados. Sessões salvas nesta versão precisam de um leitor compatível com SIMS-Mix8-2.

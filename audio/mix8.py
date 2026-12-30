@@ -24,6 +24,8 @@ class Strip:
     source_db: float = 0
     tone: Tone = Tone()
     dynamics: Dynamics = Dynamics()
+    aux1: float = -90
+    aux2: float = -90
 
 
 class Meters:
@@ -34,10 +36,24 @@ class Meters:
         self.peaks = np.full(count + 2, -np.inf)
         self.clip = np.zeros(count + 2, dtype=bool)
 
-    def push(self, adc, output, reductions=None):
+        self.aux = np.full(2, -np.inf)
+        self.aux_clip = np.zeros(2, dtype=bool)
+
+    def read_aux(self):
+        with self.lock:
+            result = self.aux.copy(), self.aux_clip.copy()
+            self.aux.fill(-np.inf)
+            return result
+
+    def push(self, adc, output, reductions=None, aux=None):
         with np.errstate(divide="ignore"):
             lr = 20 * np.log10(np.max(np.abs(output), axis=0))
+            if aux is not None:
+                sends = 20 * np.log10(np.max(np.abs(aux), axis=0))
         with self.lock:
+            if aux is not None:
+                np.maximum(self.aux, sends, out=self.aux)
+                self.aux_clip |= sends > 0
             np.maximum(self.peaks[:-2], adc["adc_peak_dbfs"], out=self.peaks[:-2])
             np.maximum(self.peaks[-2:], lr, out=self.peaks[-2:])
             if reductions is not None:
@@ -61,6 +77,8 @@ class Meters:
         with self.lock:
             self.loss.fill(0)
             self.clip.fill(False)
+            self.aux.fill(-np.inf)
+            self.aux_clip.fill(False)
             self.peaks.fill(-np.inf)
 
 
@@ -92,8 +110,48 @@ class Master:
         return out
 
 
-def stream(library, paths, controls, rate=48000, meters=None):
+class Returns:
+    """Two mono pre-fader sends. Route 0 = LR, 1/2 = audition, 3 = split."""
+    def __init__(self):
+        self.last = None
+        self.route = None
+        self.fade = np.arange(1, 129)[:, None] / 128
+
+    def mix(self, planes, strips, lr, route):
+        if route not in (0, 1, 2, 3):
+            raise ValueError("Invalid monitor route")
+        gains = np.zeros((len(strips), 2))
+        for i, strip in enumerate(strips):
+            for j, db in enumerate((strip.aux1, strip.aux2)):
+                if not -90 <= db <= 0:
+                    raise ValueError("Invalid send level")
+                if not strip.mute and db > -90:
+                    gains[i, j] = 10 ** (db / 20)
+        pair = planes.T @ gains
+        if self.last is not None and not np.array_equal(gains, self.last):
+            start = planes.T @ self.last
+            pair = start + (pair - start) * self.fade
+        self.last = gains
+        self.pair = pair
+
+        def output(which):
+            if which == 0:
+                return lr
+            if which == 3:
+                return pair
+            return np.repeat(pair[:, which-1:which], 2, axis=1)
+
+        result = output(route)
+        if self.route is not None and self.route != route:
+            old = output(self.route)
+            result = old + (result - old) * self.fade
+        self.route = route
+        return result
+
+
+def stream(library, paths, controls, rate=48000, meters=None, monitor=None):
     master = Master()
+    returns = Returns() if monitor is not None else None
     filters = [ChannelTone(rate) for _ in paths]
     with PressureMixer(library, rate, .01, 40, channels=len(paths)) as mic, \
             closing(blocks(paths, rate)) as tracks:
@@ -138,16 +196,20 @@ def stream(library, paths, controls, rate=48000, meters=None):
                 planes[c] = filters[c].apply(planes[c], strip.tone)
             reductions = [processors[c].apply(planes[c, :n], s.dynamics)
                           for c, s in enumerate(strips)]
-            output = master.mix(planes, strips, level)[:n]
+            output = master.mix(planes, strips, level)
+            heard = returns.mix(planes, strips, output, monitor()) if returns else output
             if meters is not None:
-                meters.push(mic.meters(), output, reductions)
-            yield output
+                if returns:
+                    meters.push(mic.meters(), output[:n], reductions, returns.pair[:n])
+                else:
+                    meters.push(mic.meters(), output[:n], reductions)
+            yield heard[:n]
 
 
-def export(library, paths, controls, output, rate=48000, meters=None):
+def export(library, paths, controls, output, rate=48000, meters=None, monitor=None):
     overs = 0
     with _new_output(output) as dest, wave.open(dest, 'wb') as writer, \
-            closing(stream(library, paths, controls, rate, meters)) as source:
+            closing(stream(library, paths, controls, rate, meters, monitor)) as source:
         writer.setparams((2, 3, rate, 0, 'NONE', ''))
         for y in source:
             overs += int(np.count_nonzero(np.abs(y) > 1))
@@ -156,13 +218,13 @@ def export(library, paths, controls, output, rate=48000, meters=None):
     return overs
 
 
-def play(library, paths, controls, stop, rate=48000, device_factory=None, meters=None):
+def play(library, paths, controls, stop, rate=48000, device_factory=None, meters=None, monitor=None):
     if device_factory is None:
         from sounddevice import OutputStream
         device_factory = OutputStream
     underruns = overs = 0
     with device_factory(samplerate=rate, channels=2, dtype='float32', latency='low') as device, \
-            closing(stream(library, paths, controls, rate, meters)) as source:
+            closing(stream(library, paths, controls, rate, meters, monitor)) as source:
         for y in source:
             if stop.is_set():
                 device.abort()

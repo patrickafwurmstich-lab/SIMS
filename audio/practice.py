@@ -11,7 +11,7 @@ from .tone import Tone, sections
 from .dynamics import Dynamics, LIMITS
 from .wav_mic import _new_output
 
-FORMAT = "SIMS-Mix8-1"
+FORMAT = "SIMS-Mix8-2"
 
 
 def require(ok):
@@ -36,6 +36,8 @@ def record(obj, model):
 def decode_channel(data):
     record(data, Strip)
     number(data["db"], -90, 12, .5)
+    for name in ("aux1", "aux2"):
+        number(data[name], -90, 0, .5)
     number(data["pan"], -1, 1, .01)
     number(data["source_db"], -24, 24, 1)
     require(type(data["gain"]) is int)
@@ -78,7 +80,7 @@ def save_session(filename, tracks, banks, active):
 def decode(raw):
     require(len(raw) <= 262144)
     data = json.loads(raw.decode("utf-8"))
-    require(type(data) is dict and data.get("format") == FORMAT)
+    require(type(data) is dict and data.get("format") in ("SIMS-Mix8-1", FORMAT))
     names = data.get("tracks")
     require(type(names) is list and 1 <= len(names) <= 8)
     for name in names:
@@ -91,6 +93,10 @@ def decode(raw):
     for bank in data["banks"]:
         require(type(bank) is dict and type(bank.get("strips")) is list)
         require(len(bank["strips"]) == len(names))
+        if data["format"] == "SIMS-Mix8-1":
+            for channel in bank["strips"]:
+                require(type(channel) is dict)
+                channel.update(aux1=-90, aux2=-90)
         banks.append((tuple(map(decode_channel, bank["strips"])),
                       number(bank.get("master"), -90, 12, .5)))
     return names, banks, active

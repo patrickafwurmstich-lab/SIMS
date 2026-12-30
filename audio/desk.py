@@ -21,6 +21,37 @@ def main(library):
     settings = [Dynamics() for _ in range(8)]
     loss_labels = []
 
+    sends = [(tk.DoubleVar(value=-90), tk.DoubleVar(value=-90)) for _ in range(8)]
+    listen = tk.IntVar(value=0)
+    route = [0]
+
+    def choose_route():
+        route[0] = listen.get()
+
+    def edit_sends():
+        if not paths:
+            status.set("Abra as pistas primeiro.")
+            return
+        if "aux" in panels:
+            panels["aux"].lift()
+            return
+        panel = panels["aux"] = tk.Toplevel(root)
+        panel.title("Retornos • Pré-fader")
+        def close():
+            panels.pop("aux")
+            panel.destroy()
+        panel.protocol("WM_DELETE_WINDOW", close)
+        for j in range(2):
+            ttk.Label(panel, text=f"AUX {j+1} • dB").grid(row=0, column=j+1)
+        for i, path in enumerate(paths):
+            ttk.Label(panel, text=f"{i+1}  {Path(path).stem[:20]}").grid(
+                row=i+1, column=0, sticky="w", padx=8)
+            for j, var in enumerate(sends[i]):
+                tk.Scale(panel, variable=var, from_=-90, to=0, resolution=.5,
+                         orient="horizontal", length=185).grid(row=i+1, column=j+1, padx=6)
+        ttk.Label(panel, text="−90 desliga o envio. Mute corta os dois retornos.").grid(
+            row=9, columnspan=3, pady=8)
+
     def dynamics(channel):
         key = ("dyn", channel)
         if key in panels:
@@ -126,6 +157,8 @@ def main(library):
             for label, (gate, comp) in zip(loss_labels, meters[0].reductions()):
                 label.configure(text=f"G {gate:.0f}   C {comp:.0f}")
             values, clips = meters[0].read()
+            aux, aux_clip = meters[0].read_aux()
+            values, clips = (*values, *aux), (*clips, *aux_clip)
             for i, (peak, clip) in enumerate(zip(values, clips)):
                 bar, text = displays[i if i < len(paths) else i - len(paths) + 8]
                 bar["value"] = min(60, max(0, 60 + peak))
@@ -153,7 +186,8 @@ def main(library):
     def update(*_):
         if restoring:
             return
-        snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i], dynamics=settings[i])
+        snapshot[0] = (tuple(Strip(*(v.get() for v in row), tone=tones[i], dynamics=settings[i],
+                                  aux1=sends[i][0].get(), aux2=sends[i][1].get())
                              for i,row in enumerate(controls[:len(paths)])), master.get())
 
         banks[active.get()] = snapshot[0]
@@ -171,6 +205,8 @@ def main(library):
             panels.clear()
             for i, strip in enumerate(channels):
                 tones[i], settings[i] = strip.tone, strip.dynamics
+                sends[i][0].set(strip.aux1)
+                sends[i][1].set(strip.aux2)
                 values = (strip.db, strip.pan, strip.mute, strip.solo, strip.gain,
                           strip.pad, strip.condenser, strip.phantom, strip.source_db)
                 for var, value in zip(controls[i], values):
@@ -209,6 +245,11 @@ def main(library):
         settings[:] = [Dynamics() for _ in range(8)]
         tones[:] = [Tone() for _ in range(8)]
         active.set(0)
+        listen.set(0)
+        choose_route()
+        for pair in sends:
+            for var in pair:
+                var.set(-90)
         paths[:] = files
         for i, (frame, label) in enumerate(strips):
             label.configure(text=Path(files[i]).stem if i < len(files) else "—")
@@ -265,7 +306,7 @@ def main(library):
         select_bank()
         status.set(f"{Path(src).name} • {len(files)} pistas • mix {'AB'[selected]}")
 
-    def start(save=False):
+    def start(save=False, split=False):
         if not paths:
             status.set("Abra as pistas primeiro.")
             return
@@ -290,10 +331,12 @@ def main(library):
         def work():
             try:
                 if save:
-                    over = export(library, paths, lambda: fixed, output, meters=meters[0])
+                    over = export(library, paths, lambda: fixed, output, meters=meters[0],
+                                  monitor=(lambda: 3) if split else None)
                     msg = f"Exportado • {over} amostras acima do limite"
                 else:
-                    over, gaps = play(library, paths, lambda: snapshot[0], stop, meters=meters[0])
+                    over, gaps = play(library, paths, lambda: snapshot[0], stop, meters=meters[0],
+                                      monitor=lambda: route[0])
                     msg = f"Parado • {over} amostras acima do limite • {gaps} falhas de alimentação da saída"
             except Exception as error:
                 msg = str(error)
@@ -335,6 +378,13 @@ def main(library):
         button = ttk.Button(compare_bar, text=title, command=callback)
         button.pack(side="left", padx=4)
         actions.append(button)
+    for pair in sends:
+        for var in pair:
+            var.trace_add("write", update)
+    ttk.Button(compare_bar, text="Envios AUX", command=edit_sends).pack(side="left", padx=4)
+    bounce = ttk.Button(compare_bar, text="Exportar AUX 1/2", command=lambda: start(True, True))
+    bounce.pack(side="left", padx=4)
+    actions.append(bounce)
     strips = []
     for i in range(9):
         f = ttk.LabelFrame(root, text=f"MIC {i+1:02}" if i<8 else "Master LR", padding=4)
@@ -360,6 +410,12 @@ def main(library):
         tk.Scale(f, variable=db, from_=12, to=-90, length=100, resolution=.5, label="dB").pack()
         db.trace_add("write", update)
         if i==8:
+            ttk.Label(f, text="Escutar").pack()
+            for j, name in enumerate(("LR", "AUX 1", "AUX 2")):
+                ttk.Radiobutton(f, text=name, variable=listen, value=j,
+                                command=choose_route).pack(anchor="w")
+                if j:
+                    meter(f)
             break
         pan, mute, solo = tk.DoubleVar(), tk.BooleanVar(), tk.BooleanVar()
         controls.append((db,pan,mute,solo,gain,pad,condenser,phantom,source))
