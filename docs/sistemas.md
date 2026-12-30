@@ -211,3 +211,8 @@ G e C mostram a maior redução em dB desde a última leitura, antes da compensa
 Abra as pistas e ajuste A. Clique em **Copiar A → B**, confirme se solicitado e selecione B. Experimente mudar o ganho, o PAD ou o EQ. Alterne entre A e B para ouvir a diferença durante a reprodução. Cada edição fica na mix ativa, inclusive o Master. A cópia substitui a outra mix. A troca fecha os painéis de EQ e dinâmica. Reabra-os para editar a seleção atual.
 
 As pistas continuam na mesma posição. Os medidores acumulam os excessos das duas mixagens até limpar CLIP. As rampas, a alimentação simulada e o histórico dos processadores continuam em funcionamento. Para comparar o mesmo trecho desde o começo, pare e reproduza de novo. Exportar LR usa a mix ativa no instante do clique. As duas mixagens ficam apenas na memória até abrir pistas ou fechar a janela.
+
+### Salvar e retomar a prática
+Com a reprodução parada, escolha **Salvar sessão** e dê um nome novo ao arquivo `.sims8`. Ele guarda a ordem das pistas, as mixagens A e B, os dois ajustes de Master e a seleção ativa. **Abrir sessão** mostra a lista de pistas antes de substituir a prática atual. A reprodução recomeça do início, com medidores e histórico dos processadores reiniciados.
+
+O arquivo de sessão referencia os WAV originais. Para levar a prática a outro computador, mantenha a sessão e as pistas na mesma pasta e copie a pasta toda. Se faltar uma pista, restaure o arquivo no caminho indicado e abra a sessão novamente. A janela aceita WAV mono PCM de 16 ou 24 bits a 48 kHz. Para gerar o áudio estéreo da mix selecionada, use **Exportar LR**.

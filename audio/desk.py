@@ -5,6 +5,7 @@ from tkinter import filedialog, ttk
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
+from .practice import save_session, read_session, check_tracks
 from .dynamics import Dynamics, LIMITS
 from .tone import Tone
 from .mix8 import Meters, Strip, play, export
@@ -197,6 +198,9 @@ def main(library):
         if len(files) > 8:
             status.set("Selecione no máximo 8 pistas.")
             return
+        install(files)
+
+    def install(files):
         meters[0] = None
         clear()
         for panel in panels.values():
@@ -220,6 +224,46 @@ def main(library):
         for widget in comparison:
             widget.configure(state="normal")
         status.set(f"{len(files)} pistas • 48 kHz • saída estéreo")
+
+    session_types = [("Sessão Mix 8", "*.sims8")]
+
+    def save_practice():
+        if not paths:
+            status.set("Abra as pistas primeiro.")
+            return
+        dest = filedialog.asksaveasfilename(defaultextension=".sims8", filetypes=session_types)
+        if not dest:
+            return
+        try:
+            check_tracks(paths)
+            save_session(dest, paths, banks, active.get())
+        except FileExistsError:
+            status.set("Use um nome novo para preservar a sessão anterior.")
+        except Exception as error:
+            status.set(f"Não foi possível salvar a sessão. {error}")
+        else:
+            status.set(f"Sessão salva em {Path(dest).name}. Mantenha os WAV nas mesmas pastas.")
+
+    def open_practice():
+        from tkinter import messagebox
+        src = filedialog.askopenfilename(filetypes=session_types)
+        if not src:
+            return
+        try:
+            files, mixes, selected = read_session(src)
+            if not messagebox.askokcancel(
+                    "Abrir sessão", "Carregar estas pistas e substituir as mixagens atuais?",
+                    detail="\n".join(files), parent=root):
+                return
+            check_tracks(files)
+        except Exception as error:
+            status.set(f"Não foi possível abrir a sessão. {error}")
+            return
+        install(files)
+        banks[:] = mixes
+        active.set(selected)
+        select_bank()
+        status.set(f"{Path(src).name} • {len(files)} pistas • mix {'AB'[selected]}")
 
     def start(save=False):
         if not paths:
@@ -287,7 +331,10 @@ def main(library):
     for widget in comparison:
         widget.configure(state="disabled")
         widget.pack(side="left", padx=5)
-    ttk.Label(compare_bar, text="A e B são reiniciadas ao abrir outras pistas.").pack(side="left")
+    for title, callback in (("Salvar sessão", save_practice), ("Abrir sessão", open_practice)):
+        button = ttk.Button(compare_bar, text=title, command=callback)
+        button.pack(side="left", padx=4)
+        actions.append(button)
     strips = []
     for i in range(9):
         f = ttk.LabelFrame(root, text=f"MIC {i+1:02}" if i<8 else "Master LR", padding=4)
